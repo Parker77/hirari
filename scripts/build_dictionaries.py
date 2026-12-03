@@ -294,6 +294,17 @@ def import_kanjidic(conn: sqlite3.Connection, gz_path: Path) -> None:
     print(f"  Imported {count} KANJIDIC2 characters.")
 
 
+def is_kana_str(text: str) -> bool:
+    if not text:
+        return False
+    return all(
+        (0x3040 <= ord(ch) <= 0x309F)
+        or (0x30A0 <= ord(ch) <= 0x30FF)
+        or ch in ("ー", "・", " ", "　", "・", "・")
+        for ch in text
+    )
+
+
 def import_ja_wiktionary(conn: sqlite3.Connection, gz_path: Path) -> None:
     print("Importing Japanese Wiktionary (J-J)...")
     batch: list[tuple] = []
@@ -324,12 +335,19 @@ def import_ja_wiktionary(conn: sqlite3.Connection, gz_path: Path) -> None:
             if not glosses:
                 continue
 
-            # Extract kana reading if available in forms or sounds
+            # Extract modern kana readings from forms (jawiktionary tags them 'transliteration')
             readings: list[str] = []
             for form in obj.get("forms") or []:
                 tags = form.get("tags") or []
+                raw_tags = form.get("raw_tags") or []
+                if "歴史的仮名遣い" in raw_tags:
+                    continue
                 f_str = form.get("form")
-                if f_str and any(t in tags for t in ("hiragana", "katakana", "kana", "reading")):
+                if (
+                    f_str
+                    and is_kana_str(f_str)
+                    and any(t in tags for t in ("transliteration", "hiragana", "katakana", "kana", "reading"))
+                ):
                     readings.append(katakana_to_hiragana(f_str))
             if not readings:
                 readings.append(katakana_to_hiragana(word))
