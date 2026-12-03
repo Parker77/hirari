@@ -124,7 +124,23 @@ impl HirariTokenizer {
         let mut seen: HashSet<String> = HashSet::new();
         let mut candidates: Vec<LookupCandidate> = Vec::new();
 
-        // 1. Longest-first substring windows starting at primary token's start, with deinflection.
+        let is_conjugating = matches!(primary.pos1.as_str(), "動詞" | "形容詞" | "助動詞");
+
+        // For non-conjugating tokens (e.g. nouns like 今日 in 今日はいい天気),
+        // trust UniDic's context-aware segmentation FIRST so 今日は doesn't falsely match こんにちは!
+        if !is_conjugating {
+            for direct in [&primary.orth_base, &primary.lemma, &primary.surface] {
+                if !direct.is_empty() && seen.insert(direct.clone()) {
+                    candidates.push(LookupCandidate {
+                        term: direct.clone(),
+                        surface: primary.surface.clone(),
+                        reasons: Vec::new(),
+                    });
+                }
+            }
+        }
+
+        // Longest-first substring windows starting at primary token's start, with deinflection.
         for len in (1..=max_window).rev() {
             let window: String = chars[start..start + len].iter().collect();
             if window.chars().any(|c| c == '。' || c == '、' || c == '\n') {
@@ -141,14 +157,16 @@ impl HirariTokenizer {
             }
         }
 
-        // 2. Direct UniDic orth_base & lemma (ensures irregulars & compounds always resolve).
-        for direct in [&primary.orth_base, &primary.lemma, &primary.surface] {
-            if !direct.is_empty() && seen.insert(direct.clone()) {
-                candidates.push(LookupCandidate {
-                    term: direct.clone(),
-                    surface: primary.surface.clone(),
-                    reasons: Vec::new(),
-                });
+        // Direct UniDic orth_base & lemma fallback for conjugating tokens.
+        if is_conjugating {
+            for direct in [&primary.orth_base, &primary.lemma, &primary.surface] {
+                if !direct.is_empty() && seen.insert(direct.clone()) {
+                    candidates.push(LookupCandidate {
+                        term: direct.clone(),
+                        surface: primary.surface.clone(),
+                        reasons: Vec::new(),
+                    });
+                }
             }
         }
 

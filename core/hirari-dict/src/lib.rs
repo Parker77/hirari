@@ -1,1 +1,132 @@
 //! Hirari offline SQLite dictionary engine (JMdict, KANJIDIC2, Ja-Wiktionary, Tatoeba, Yomitan import).
+
+pub mod query;
+pub mod schema;
+pub mod yomitan;
+
+use std::path::Path;
+use std::sync::Mutex;
+
+use hirari_nlp::HirariTokenizer;
+use rusqlite::Connection;
+use thiserror::Error;
+
+pub use query::{
+    DictEntry, DictLangMode, ExampleSentence, KanjiInfo, LookupRequest, LookupResponse,
+};
+
+#[derive(Debug, Error)]
+pub enum DictError {
+    #[error("SQLite error: {0}")]
+    Sqlite(#[from] rusqlite::Error),
+    #[error("I/O error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("JSON error: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("Zip error: {0}")]
+    Zip(#[from] zip::result::ZipError),
+    #[error("Invalid Yomitan dictionary: {0}")]
+    InvalidYomitan(String),
+}
+
+pub struct DictEngine {
+    conn: Mutex<Connection>,
+}
+
+impl DictEngine {
+    /// Opens `hirari_dict.db` in read-only mode.
+    pub fn open(path: &Path) -> Result<Self, DictError> {
+        let conn = schema::open_readonly(path)?;
+        Ok(Self {
+            conn: Mutex::new(conn),
+        })
+    }
+
+    /// Context-aware lookup at `req.char_offset` inside `req.sentence`.
+    pub fn lookup_in_context(
+        &self,
+        tokenizer: &HirariTokenizer,
+        req: &LookupRequest,
+    ) -> Result<Option<LookupResponse>, DictError> {
+        let conn = self.conn.lock().expect("dict mutex poisoned");
+        query::lookup_in_context(&conn, tokenizer, req)
+    }
+
+    /// Direct dictionary & FTS5 search for the omnibox / side-panel search bar.
+    pub fn search(
+        &self,
+        query_str: &str,
+        mode: DictLangMode,
+        limit: usize,
+    ) -> Result<Vec<DictEntry>, DictError> {
+        let conn = self.conn.lock().expect("dict mutex poisoned");
+        query::search_dictionary(&conn, query_str, mode, limit)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn data_dir() -> Option<PathBuf> {
+        let local = std::env::var_os("LOCALAPPDATA")?;
+        let dir = PathBuf::from(local).join("Hirari").join("data");
+        if dir.exists() { Some(dir) } else { None }
+    }
+
+    #[test]
+    fn test_milestone4_dict_acceptance() {
+        let Some(dir) = data_dir() else {
+            eprintln!("Skipping dict integration test: data dir not found");
+            return;
+        };
+        let db_path = dir.join("hirari_dict.db");
+        let dic_path = dir.join("unidic.dic.zst");
+        if !db_path.exists() || !dic_path.exists() {
+            eprintln!("Skipping dict integration test: hirari_dict.db or unidic.dic.zst missing");
+            return;
+        }
+
+        let tokenizer = HirariTokenizer::from_zst_path(&dic_path).expect("load unidic");
+        let dict = DictEngine::open(&db_path).expect("open hirari_dict.db");
+
+        let resp = dict
+            .lookup_in_context(
+                &tokenizer,
+                &LookupRequest {
+                    sentence: "今日はいい天気ですね。".to_string(),
+                    char_offset: 0,
+                    mode: DictLangMode::Both,
+                    max_examples: 3,
+                },
+            )
+            .expect("lookup")
+            .expect("some lookup response");
+
+        assert_eq!(resp.matched_surface, "今日");
+        assert_eq!(resp.in_context_reading, "きょう");
+        assert!(
+            resp.entries.iter().any(|e| e.source == "jmdict" && e.lang == "en"),
+            "Expected JMdict J-E entry for 今日"
+        );
+        assert!(
+            resp.entries.iter().any(|e| e.source == "ja_wiktionary" && e.lang == "ja"),
+            "Expected Ja-Wiktionary J-J entry for 今日"
+        );
+        assert!(
+            resp.alternative_readings.iter().any(|r| r == "こんにち"),
+            "Expected alternative reading 'こんにち', got: {:?}",
+            resp.alternative_readings
+        );
+        assert!(
+            resp.kanji_breakdown.iter().any(|k| k.literal == "今")
+                && resp.kanji_breakdown.iter().any(|k| k.literal == "日"),
+            "Expected kanji breakdown for 今 and 日"
+        );
+        assert!(
+            !resp.examples.is_empty(),
+            "Expected >= 1 Tatoeba example sentence for 今日"
+        );
+    }
+}
