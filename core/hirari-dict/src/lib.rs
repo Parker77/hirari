@@ -128,5 +128,29 @@ mod tests {
             !resp.examples.is_empty(),
             "Expected >= 1 Tatoeba example sentence for 今日"
         );
+
+        // Verify every character offset in 食べさせられなかった resolves to 食べる
+        let verb_sentence = "昨日の晩ご飯は食べさせられなかったけれど、明日こそ美味しいラーメンを食べに行きたい。";
+        for offset in 7..17 {
+            let vresp = dict
+                .lookup_in_context(
+                    &tokenizer,
+                    &LookupRequest {
+                        sentence: verb_sentence.to_string(),
+                        char_offset: offset,
+                        mode: DictLangMode::En,
+                        max_examples: 1,
+                    },
+                )
+                .expect("verb lookup")
+                .expect("some verb response");
+            assert_eq!(vresp.matched_surface, "食べさせられなかった");
+            assert_eq!(vresp.in_context_reading, "たべさせられなかった");
+            assert!(
+                vresp.entries.iter().any(|e| e.expression == "食べる"),
+                "Expected entry '食べる' at offset {offset}, got: {:?}",
+                vresp.entries.iter().map(|e| &e.expression).collect::<Vec<_>>()
+            );
+        }
     }
 }

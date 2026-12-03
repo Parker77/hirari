@@ -108,18 +108,34 @@ pub fn query_entries_exact(
     mode: DictLangMode,
 ) -> Result<Vec<DictEntry>, DictError> {
     let hira = katakana_to_hiragana(term);
+    // Use UNION so SQLite performs two O(log N) B-tree index seeks instead of a full table scan.
     let sql = match mode {
         DictLangMode::En => {
-            "SELECT id, source, lang, expression, reading, alt_readings, pos, glosses, pitch, priority \
-             FROM entries WHERE lang = 'en' AND (expression = ?1 OR reading = ?2) ORDER BY priority DESC LIMIT 40"
+            "SELECT * FROM ( \
+                SELECT id, source, lang, expression, reading, alt_readings, pos, glosses, pitch, priority \
+                FROM entries WHERE lang = 'en' AND expression = ?1 \
+                UNION \
+                SELECT id, source, lang, expression, reading, alt_readings, pos, glosses, pitch, priority \
+                FROM entries WHERE reading = ?2 AND lang = 'en' \
+             ) ORDER BY priority DESC LIMIT 40"
         }
         DictLangMode::Ja => {
-            "SELECT id, source, lang, expression, reading, alt_readings, pos, glosses, pitch, priority \
-             FROM entries WHERE lang = 'ja' AND (expression = ?1 OR reading = ?2) ORDER BY priority DESC LIMIT 40"
+            "SELECT * FROM ( \
+                SELECT id, source, lang, expression, reading, alt_readings, pos, glosses, pitch, priority \
+                FROM entries WHERE lang = 'ja' AND expression = ?1 \
+                UNION \
+                SELECT id, source, lang, expression, reading, alt_readings, pos, glosses, pitch, priority \
+                FROM entries WHERE reading = ?2 AND lang = 'ja' \
+             ) ORDER BY priority DESC LIMIT 40"
         }
         DictLangMode::Both => {
-            "SELECT id, source, lang, expression, reading, alt_readings, pos, glosses, pitch, priority \
-             FROM entries WHERE expression = ?1 OR reading = ?2 ORDER BY priority DESC LIMIT 60"
+            "SELECT * FROM ( \
+                SELECT id, source, lang, expression, reading, alt_readings, pos, glosses, pitch, priority \
+                FROM entries WHERE expression = ?1 \
+                UNION \
+                SELECT id, source, lang, expression, reading, alt_readings, pos, glosses, pitch, priority \
+                FROM entries WHERE reading = ?2 \
+             ) ORDER BY priority DESC LIMIT 60"
         }
     };
 
