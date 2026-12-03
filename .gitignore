@@ -1,0 +1,37 @@
+# Rust build artifacts
+/target/
+**/*.rs.bk
+
+# Offline data packs & generated binary assets (NEVER commit to Git)
+/data/
+*.dic
+*.dic.zst
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.dat
+*.tar.xz
+*.tar.bz2
+*.gz
+*.bz2
+*.zip
+
+# Windows binaries & WebView2 profiles
+*.exe
+*.pdb
+*.dll
+/webview_profile/
+*.WebView2/
+
+# Python caches (scripts/)
+__pycache__/
+*.py[cod]
+.venv/
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

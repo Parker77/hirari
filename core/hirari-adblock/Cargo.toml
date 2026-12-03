@@ -1,0 +1,9 @@
+[package]
+name = "hirari-adblock"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+adblock.workspace = true
+thiserror.workspace = true
