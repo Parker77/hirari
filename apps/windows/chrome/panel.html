@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body {
+  height: 100%;
+  font-family: "BIZ UDPGothic", "Yu Gothic UI", "Segoe UI", sans-serif;
+  font-size: 13px;
+  line-height: 1.6;
+  background: #faf8f5;
+  color: #1c1917;
+  border-left: 1px solid #d6d3cd;
+}
+#header {
+  position: sticky;
+  top: 0;
+  background: #f5f3ef;
+  border-bottom: 1px solid #d6d3cd;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+#search-row { display: flex; gap: 6px; }
+#search-input {
+  flex: 1;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid #c7c3bc;
+  border-radius: 5px;
+  font-size: 13px;
+}
+#mode-row { display: flex; gap: 4px; }
+.mode-btn {
+  flex: 1;
+  border: 1px solid #d6d3cd;
+  background: #fff;
+  border-radius: 4px;
+  padding: 3px 6px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.mode-btn.active { background: #1c1917; color: #fff; border-color: #1c1917; }
+#content { padding: 12px; overflow-y: auto; }
+.empty { color: #78716c; text-align: center; margin-top: 24px; }
+.headword { font-size: 24px; font-weight: 700; margin-bottom: 4px; }
+.headword ruby rt { font-size: 11px; color: #2563eb; font-weight: 500; }
+.reading-badge {
+  display: inline-block;
+  background: #dbeafe;
+  color: #1e40af;
+  padding: 1px 8px;
+  border-radius: 99px;
+  font-size: 12px;
+  margin-right: 6px;
+}
+.alt-readings { color: #57534e; font-size: 12px; margin: 4px 0 8px; }
+.inflection { color: #7c3aed; font-size: 12px; margin-bottom: 8px; }
+.section-title {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #78716c;
+  margin: 14px 0 6px;
+  border-bottom: 1px solid #e7e5e4;
+  padding-bottom: 2px;
+}
+.entry {
+  background: #fff;
+  border: 1px solid #e7e5e4;
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+}
+.entry-meta { font-size: 11px; color: #78716c; margin-bottom: 4px; display: flex; gap: 6px; }
+.entry-gloss { margin-left: 16px; }
+.kanji-card {
+  background: #fff;
+  border: 1px solid #e7e5e4;
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin-bottom: 6px;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.kanji-char { font-size: 26px; font-weight: 700; line-height: 1.1; min-width: 32px; text-align: center; }
+.example {
+  background: #fff;
+  border: 1px solid #e7e5e4;
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin-bottom: 6px;
+}
+.example-ja { font-size: 14px; line-height: 1.9; }
+.example-ja ruby rt { font-size: 9px; color: #57534e; }
+.example-en { font-size: 12px; color: #57534e; margin-top: 2px; }
+</style>
+</head>
+<body>
+<div id="header">
+  <div id="search-row">
+    <input id="search-input" type="text" placeholder="オフライン辞書検索 (漢字・かな・英語)..." spellcheck="false">
+  </div>
+  <div id="mode-row">
+    <button class="mode-btn active" data-mode="en">EN (JMdict)</button>
+    <button class="mode-btn" data-mode="ja">日本語 (J-J)</button>
+    <button class="mode-btn" data-mode="both">両方</button>
+  </div>
+</div>
+<div id="content">
+  <div class="empty">日本語のテキストにカーソルを合わせるかクリックすると、ここに読み方・意味・漢字・例文が表示されます。</div>
+</div>
+<script>
+(() => {
+  const send = (msg) => window.chrome.webview.postMessage(msg);
+  const content = document.getElementById("content");
+  const searchInput = document.getElementById("search-input");
+  const modeBtns = Array.from(document.querySelectorAll(".mode-btn"));
+
+  function appendRubySegments(parent, segments) {
+    for (const seg of segments) {
+      if (seg.ruby) {
+        const ruby = document.createElement("ruby");
+        ruby.textContent = seg.text;
+        const rt = document.createElement("rt");
+        rt.textContent = seg.ruby;
+        ruby.appendChild(rt);
+        parent.appendChild(ruby);
+      } else {
+        parent.appendChild(document.createTextNode(seg.text));
+      }
+    }
+  }
+
+  function renderEntries(container, entries) {
+    for (const e of entries) {
+      const card = document.createElement("div");
+      card.className = "entry";
+      const meta = document.createElement("div");
+      meta.className = "entry-meta";
+      meta.textContent = `${e.expression} 【${e.reading}】 · ${e.source}`;
+      card.appendChild(meta);
+      const ol = document.createElement("ol");
+      ol.className = "entry-gloss";
+      for (const g of e.glosses.slice(0, 6)) {
+        const li = document.createElement("li");
+        li.textContent = g;
+        ol.appendChild(li);
+      }
+      card.appendChild(ol);
+      container.appendChild(card);
+    }
+  }
+
+  function renderLookup(data) {
+    content.textContent = "";
+    const hw = document.createElement("div");
+    hw.className = "headword";
+    if (data.ruby_segments && data.ruby_segments.length) {
+      appendRubySegments(hw, data.ruby_segments);
+    } else {
+      hw.textContent = data.matched_surface;
+    }
+    content.appendChild(hw);
+
+    const badge = document.createElement("span");
+    badge.className = "reading-badge";
+    badge.textContent = "文脈の読み: " + data.in_context_reading;
+    content.appendChild(badge);
+
+    if (data.alternative_readings && data.alternative_readings.length) {
+      const alt = document.createElement("div");
+      alt.className = "alt-readings";
+      alt.textContent = "他の読み: " + data.alternative_readings.join("・");
+      content.appendChild(alt);
+    }
+
+    if (data.inflection_chain && data.inflection_chain.length) {
+      const inf = document.createElement("div");
+      inf.className = "inflection";
+      inf.textContent = "活用: " + data.inflection_chain.join(" → ");
+      content.appendChild(inf);
+    }
+
+    if (data.entries && data.entries.length) {
+      const st = document.createElement("div");
+      st.className = "section-title";
+      st.textContent = "意味 / Definitions";
+      content.appendChild(st);
+      renderEntries(content, data.entries);
+    }
+
+    if (data.kanji_breakdown && data.kanji_breakdown.length) {
+      const st = document.createElement("div");
+      st.className = "section-title";
+      st.textContent = "漢字 / Kanji";
+      content.appendChild(st);
+      for (const k of data.kanji_breakdown) {
+        const card = document.createElement("div");
+        card.className = "kanji-card";
+        const ch = document.createElement("div");
+        ch.className = "kanji-char";
+        ch.textContent = k.literal;
+        const info = document.createElement("div");
+        const r = document.createElement("div");
+        r.textContent = `音: ${(k.onyomi || []).join("・")} / 訓: ${(k.kunyomi || []).join("・")}`;
+        const m = document.createElement("div");
+        m.style.color = "#57534e";
+        m.textContent = (k.meanings_en || []).slice(0, 5).join(", ");
+        info.appendChild(r);
+        info.appendChild(m);
+        card.appendChild(ch);
+        card.appendChild(info);
+        content.appendChild(card);
+      }
+    }
+
+    if (data.examples && data.examples.length) {
+      const st = document.createElement("div");
+      st.className = "section-title";
+      st.textContent = "例文 / Examples (Tatoeba)";
+      content.appendChild(st);
+      for (const ex of data.examples) {
+        const card = document.createElement("div");
+        card.className = "example";
+        const ja = document.createElement("div");
+        ja.className = "example-ja";
+        appendRubySegments(ja, ex.ruby_segments || [{ text: ex.ja, ruby: null }]);
+        const en = document.createElement("div");
+        en.className = "example-en";
+        en.textContent = ex.en;
+        card.appendChild(ja);
+        card.appendChild(en);
+        content.appendChild(card);
+      }
+    }
+  }
+
+  function renderSearch(query, entries) {
+    content.textContent = "";
+    const st = document.createElement("div");
+    st.className = "section-title";
+    st.textContent = `検索結果: ${query} (${entries.length})`;
+    content.appendChild(st);
+    if (!entries.length) {
+      const empty = document.createElement("div");
+      empty.className = "empty";
+      empty.textContent = "該当する項目が見つかりませんでした。";
+      content.appendChild(empty);
+      return;
+    }
+    renderEntries(content, entries);
+  }
+
+  modeBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      modeBtns.forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      send({ type: "set_dict_mode", mode: btn.dataset.mode });
+    });
+  });
+
+  searchInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      const q = searchInput.value.trim();
+      if (q) send({ type: "dict_search", query: q });
+    }
+  });
+
+  window.chrome.webview.addEventListener("message", (ev) => {
+    const msg = ev.data;
+    if (!msg) return;
+    if (msg.type === "panel_lookup" && msg.data) {
+      renderLookup(msg.data);
+    } else if (msg.type === "panel_search") {
+      searchInput.value = msg.query || "";
+      renderSearch(msg.query || "", msg.entries || []);
+    }
+  });
+})();
+</script>
+</body>
+</html>

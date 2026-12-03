@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+html, body {
+  height: 76px;
+  overflow: hidden;
+  font-family: "Segoe UI", "BIZ UDPGothic", "Yu Gothic UI", sans-serif;
+  font-size: 13px;
+  background: #f5f3ef;
+  color: #1c1917;
+  border-bottom: 1px solid #d6d3cd;
+}
+#tab-bar {
+  display: flex;
+  align-items: flex-end;
+  height: 34px;
+  padding: 4px 8px 0;
+  gap: 4px;
+  background: #e7e4de;
+  overflow-x: auto;
+}
+.tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 200px;
+  min-width: 80px;
+  height: 28px;
+  padding: 0 10px;
+  background: #dcd8d0;
+  border-radius: 6px 6px 0 0;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.tab.active {
+  background: #f5f3ef;
+  font-weight: 600;
+}
+.tab-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+}
+.tab-close {
+  border: none;
+  background: transparent;
+  color: #57534e;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  padding: 0 2px;
+  border-radius: 3px;
+}
+.tab-close:hover { background: rgba(0,0,0,0.1); color: #1c1917; }
+#btn-new-tab {
+  border: none;
+  background: transparent;
+  width: 26px;
+  height: 26px;
+  border-radius: 5px;
+  font-size: 16px;
+  cursor: pointer;
+  color: #44403c;
+  margin-bottom: 2px;
+}
+#btn-new-tab:hover { background: rgba(0,0,0,0.08); }
+#nav-bar {
+  display: flex;
+  align-items: center;
+  height: 41px;
+  padding: 0 8px;
+  gap: 6px;
+}
+.nav-btn {
+  border: 1px solid #d6d3cd;
+  background: #fff;
+  color: #292524;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.nav-btn:hover { background: #efede8; }
+.nav-btn.on { background: #dbeafe; border-color: #60a5fa; color: #1e3a8a; }
+.nav-btn.off { background: #fee2e2; border-color: #f87171; color: #7f1d1d; }
+#omnibox {
+  flex: 1;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid #c7c3bc;
+  border-radius: 6px;
+  background: #fff;
+  color: #1c1917;
+  font-size: 13px;
+  outline: none;
+  user-select: text;
+}
+#omnibox:focus { border-color: #2563eb; }
+</style>
+</head>
+<body>
+<div id="tab-bar">
+  <div id="tabs" style="display:flex;gap:4px;"></div>
+  <button id="btn-new-tab" title="New Tab">+</button>
+</div>
+<div id="nav-bar">
+  <button class="nav-btn" id="btn-back" title="Back">←</button>
+  <button class="nav-btn" id="btn-fwd" title="Forward">→</button>
+  <button class="nav-btn" id="btn-reload" title="Reload">↻</button>
+  <input id="omnibox" type="text" placeholder="URL または 日本語辞書検索 (Enter)..." spellcheck="false">
+  <button class="nav-btn on" id="btn-js" title="Toggle External Site JS">JS: ON</button>
+  <button class="nav-btn" id="btn-reader-h" title="Reader Mode (Horizontal)">横 Reader</button>
+  <button class="nav-btn" id="btn-reader-v" title="Reader Mode (Vertical 縦書き)">縦 Reader</button>
+  <button class="nav-btn" id="btn-panel" title="Toggle Dictionary Side Panel">辞書</button>
+</div>
+<script>
+(() => {
+  const send = (msg) => window.chrome.webview.postMessage(msg);
+  const tabsEl = document.getElementById("tabs");
+  const omnibox = document.getElementById("omnibox");
+  const btnJs = document.getElementById("btn-js");
+  const btnPanel = document.getElementById("btn-panel");
+
+  let state = { tabs: [], activeId: 0, jsEnabled: true, panelOpen: false };
+
+  function render() {
+    tabsEl.textContent = "";
+    for (const t of state.tabs) {
+      const el = document.createElement("div");
+      el.className = "tab" + (t.id === state.activeId ? " active" : "");
+      const title = document.createElement("span");
+      title.className = "tab-title";
+      title.textContent = t.title || t.url || "ひらり";
+      const close = document.createElement("button");
+      close.className = "tab-close";
+      close.textContent = "×";
+      close.addEventListener("click", (e) => {
+        e.stopPropagation();
+        send({ type: "tab_close", tabId: t.id });
+      });
+      el.appendChild(title);
+      el.appendChild(close);
+      el.addEventListener("click", () => send({ type: "tab_switch", tabId: t.id }));
+      tabsEl.appendChild(el);
+    }
+
+    const active = state.tabs.find((t) => t.id === state.activeId);
+    if (active && document.activeElement !== omnibox) {
+      omnibox.value = active.url === "about:blank" ? "" : (active.url || "");
+    }
+
+    btnJs.textContent = state.jsEnabled ? "JS: ON" : "JS: OFF";
+    btnJs.className = "nav-btn " + (state.jsEnabled ? "on" : "off");
+    btnPanel.className = "nav-btn" + (state.panelOpen ? " on" : "");
+  }
+
+  document.getElementById("btn-new-tab").addEventListener("click", () => send({ type: "tab_new", url: "" }));
+  document.getElementById("btn-back").addEventListener("click", () => send({ type: "nav_back" }));
+  document.getElementById("btn-fwd").addEventListener("click", () => send({ type: "nav_forward" }));
+  document.getElementById("btn-reload").addEventListener("click", () => send({ type: "nav_reload" }));
+  btnJs.addEventListener("click", () => send({ type: "toggle_js", enabled: !state.jsEnabled }));
+  document.getElementById("btn-reader-h").addEventListener("click", () => send({ type: "toggle_reader", writingMode: "horizontal" }));
+  document.getElementById("btn-reader-v").addEventListener("click", () => send({ type: "toggle_reader", writingMode: "vertical" }));
+  btnPanel.addEventListener("click", () => send({ type: "toggle_panel" }));
+
+  omnibox.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      const val = omnibox.value.trim();
+      if (val) send({ type: "navigate", input: val });
+      omnibox.blur();
+    }
+  });
+
+  window.chrome.webview.addEventListener("message", (ev) => {
+    const msg = ev.data;
+    if (msg && msg.type === "chrome_state") {
+      state = msg;
+      render();
+    }
+  });
+
+  send({ type: "chrome_ready" });
+})();
+</script>
+</body>
+</html>
