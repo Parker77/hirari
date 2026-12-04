@@ -99,6 +99,7 @@ mod tests {
                     char_offset: 0,
                     mode: DictLangMode::Both,
                     max_examples: 3,
+                    include_kanji: true,
                 },
             )
             .expect("lookup")
@@ -140,6 +141,7 @@ mod tests {
                         char_offset: offset,
                         mode: DictLangMode::En,
                         max_examples: 1,
+                        include_kanji: true,
                     },
                 )
                 .expect("verb lookup")

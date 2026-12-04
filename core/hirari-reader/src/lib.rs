@@ -37,10 +37,10 @@ fn escape_html(s: &str) -> String {
     out
 }
 
-fn sanitize_element(el_ref: ElementRef<'_>, base: Option<&Url>, out: &mut String) {
-    let el = el_ref.value();
+/// Returns true if an element is navigation, chrome, skip-link, or pre-content boilerplate
+/// (such as Wikipedia's language switcher, edit links, navboxes, and sidebars).
+fn is_boilerplate_element(el: &scraper::node::Element) -> bool {
     let tag = el.name();
-    // Strip noisy/unsafe tags completely
     if matches!(
         tag,
         "script"
@@ -49,13 +49,83 @@ fn sanitize_element(el_ref: ElementRef<'_>, base: Option<&Url>, out: &mut String
             | "noscript"
             | "nav"
             | "footer"
+            | "header"
             | "aside"
             | "form"
             | "button"
             | "svg"
+            | "input"
+            | "select"
     ) {
+        return true;
+    }
+
+    if let Some(aria_hidden) = el.attr("aria-hidden")
+        && aria_hidden.eq_ignore_ascii_case("true")
+    {
+        return true;
+    }
+
+    if let Some(role) = el.attr("role")
+        && matches!(
+            role,
+            "navigation" | "banner" | "complementary" | "contentinfo" | "search" | "menu"
+        )
+    {
+        return true;
+    }
+
+    if let Some(id) = el.attr("id")
+        && matches!(
+            id,
+            "p-lang-btn"
+                | "siteSub"
+                | "contentSub"
+                | "contentSub2"
+                | "jump-to-nav"
+                | "mw-navigation"
+                | "toc"
+                | "catlinks"
+        )
+    {
+        return true;
+    }
+
+    if let Some(classes) = el.attr("class") {
+        for cls in classes.split_whitespace() {
+            if matches!(
+                cls,
+                "mw-jump-link"
+                    | "vector-header"
+                    | "vector-page-toolbar"
+                    | "vector-dropdown"
+                    | "vector-column-start"
+                    | "vector-column-end"
+                    | "vector-toc"
+                    | "interlanguage-link"
+                    | "noprint"
+                    | "navbox"
+                    | "mw-editsection"
+                    | "mw-indicators"
+                    | "mw-empty-elt"
+                    | "sr-only"
+                    | "skip-link"
+            ) {
+                return true;
+            }
+        }
+    }
+
+    false
+}
+
+fn sanitize_element(el_ref: ElementRef<'_>, base: Option<&Url>, out: &mut String) {
+    let el = el_ref.value();
+    if is_boilerplate_element(el) {
         return;
     }
+
+    let tag = el.name();
     let allowed = matches!(
         tag,
         "p" | "br"
@@ -86,6 +156,18 @@ fn sanitize_element(el_ref: ElementRef<'_>, base: Option<&Url>, out: &mut String
     if allowed {
         out.push('<');
         out.push_str(tag);
+        // Automatic jisage: omit 1em indent on Japanese dialogue/bracketed paragraphs
+        if tag == "p" {
+            let first_non_ws = el_ref
+                .text()
+                .flat_map(|s| s.chars())
+                .find(|c| !c.is_whitespace() && *c != '\u{3000}');
+            if let Some(ch) = first_non_ws
+                && matches!(ch, '「' | '『' | '（' | '【' | '〈' | '《' | '〔' | '［' | '"' | '‘')
+            {
+                out.push_str(" class=\"tg-no-indent\"");
+            }
+        }
         if tag == "a"
             && let Some(href) = el.attr("href")
         {
@@ -138,17 +220,18 @@ fn text_len(el: ElementRef<'_>) -> usize {
     el.text().map(|t| t.trim().chars().count()).sum()
 }
 
-/// Extracts the primary article body and title from raw webpage HTML.
+/// Extracts the primary article body and title from raw webpage HTML,
+/// stripping pre-content navigation (such as Wikipedia language lists & toolbars).
 pub fn extract_article(raw_html: &str, source_url: &str) -> Result<ReaderDocument, ReaderError> {
-    let base = if source_url.is_empty() {
+    let base = if source_url.is_empty() || source_url == "about:blank" {
         None
     } else {
-        Some(Url::parse(source_url)?)
+        Url::parse(source_url).ok()
     };
 
     let doc = Html::parse_document(raw_html);
 
-    let title_sel = Selector::parse("title").expect("valid selector");
+    let title_sel = Selector::parse("h1#firstHeading, title").expect("valid selector");
     let title = doc
         .select(&title_sel)
         .next()
@@ -156,8 +239,14 @@ pub fn extract_article(raw_html: &str, source_url: &str) -> Result<ReaderDocumen
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "Hirari Reader".to_string());
 
-    // Prefer <article>, then <main>, then <body>.
-    let candidate_selectors = ["article", "main", "body"];
+    // Prefer MediaWiki main content, then semantic <article>, <main>, then <body>.
+    let candidate_selectors = [
+        "#mw-content-text .mw-parser-output",
+        "#mw-content-text",
+        "article",
+        "main",
+        "body",
+    ];
     let mut best_el: Option<ElementRef<'_>> = None;
     for sel_str in candidate_selectors {
         let sel = Selector::parse(sel_str).expect("valid selector");
@@ -176,6 +265,13 @@ pub fn extract_article(raw_html: &str, source_url: &str) -> Result<ReaderDocumen
                 Node::Text(t) => body_html.push_str(&escape_html(&t.text)),
                 Node::Element(_) => {
                     if let Some(child_el) = ElementRef::wrap(child) {
+                        // Avoid duplicating the main H1 title if it's already rendered as hirari-title
+                        if child_el.value().name() == "h1" {
+                            let h1_text = child_el.text().collect::<String>();
+                            if h1_text.trim() == title {
+                                continue;
+                            }
+                        }
                         sanitize_element(child_el, base.as_ref(), &mut body_html);
                     }
                 }
@@ -191,9 +287,16 @@ pub fn extract_article(raw_html: &str, source_url: &str) -> Result<ReaderDocumen
     })
 }
 
-/// Renders a `ReaderDocument` into a self-contained HTML5 page with Japanese typography CSS.
+/// Renders a `ReaderDocument` into a self-contained HTML5 page with Japanese typography CSS
+/// and automatic mouse-wheel horizontal scrolling when in Vertical mode.
 pub fn render_reader_html(doc: &ReaderDocument, opts: &ReaderOptions) -> String {
     let css = typography::generate_css(opts);
+    let script_block = if opts.writing_mode == WritingMode::Vertical {
+        format!("<script>{}</script>", typography::VERTICAL_SCROLL_JS)
+    } else {
+        String::new()
+    };
+
     format!(
         r#"<!DOCTYPE html>
 <html lang="ja">
@@ -204,15 +307,23 @@ pub fn render_reader_html(doc: &ReaderDocument, opts: &ReaderOptions) -> String 
 <style>{css}</style>
 </head>
 <body>
-<main class="hirari-reader">
-<h1 class="hirari-title">{title}</h1>
-{body}
-</main>
+<div id="hirariStage" class="tg-stage">
+  <main class="tg-manuscript">
+    <header class="tg-title-block tg-article">
+      <h1 class="hirari-title">{title}</h1>
+    </header>
+    <article class="tg-article">
+      {body}
+    </article>
+  </main>
+</div>
+{script_block}
 </body>
 </html>"#,
         title = escape_html(&doc.title),
         css = css,
         body = doc.body_html,
+        script_block = script_block,
     )
 }
 
@@ -226,8 +337,10 @@ mod tests {
             <html>
                 <head><title>吾輩は猫である</title></head>
                 <body>
+                    <div id="p-lang-btn">English Français Deutsch</div>
                     <nav>Menu</nav>
                     <article>
+                        <div class="mw-jump-link">Skip to content</div>
                         <p><ruby>吾輩<rt>わがはい</rt></ruby>は猫である。名前はまだ無い。</p>
                         <script>alert('xss')</script>
                     </article>
@@ -240,6 +353,8 @@ mod tests {
         assert!(doc.body_html.contains("<ruby>吾輩<rt>わがはい</rt></ruby>"));
         assert!(!doc.body_html.contains("alert('xss')"));
         assert!(!doc.body_html.contains("Menu"));
+        assert!(!doc.body_html.contains("Skip to content"));
+        assert!(!doc.body_html.contains("English"));
 
         let html = render_reader_html(
             &doc,
@@ -250,5 +365,6 @@ mod tests {
         );
         assert!(html.contains("writing-mode: vertical-rl;"));
         assert!(html.contains("line-break: strict;"));
+        assert!(html.contains("scrollByReadingDelta"));
     }
 }

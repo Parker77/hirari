@@ -60,15 +60,23 @@ pub struct LookupRequest {
     pub mode: DictLangMode,
     #[serde(default = "default_max_examples")]
     pub max_examples: usize,
+    #[serde(default = "default_true")]
+    pub include_kanji: bool,
 }
 
 fn default_max_examples() -> usize {
     3
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LookupResponse {
     pub matched_surface: String,
+    pub match_char_start: usize,
+    pub match_char_end: usize,
     pub in_context_reading: String,
     pub ruby_segments: Vec<RubySegment>,
     pub alternative_readings: Vec<String>,
@@ -271,11 +279,20 @@ pub fn lookup_in_context(
         }
     }
 
-    let kanji_breakdown = query_kanji_for_text(conn, &matched_surface)?;
+    let kanji_breakdown = if req.include_kanji {
+        query_kanji_for_text(conn, &matched_surface)?
+    } else {
+        Vec::new()
+    };
     let examples = query_examples(conn, tokenizer, &matched_term, req.max_examples)?;
+
+    let match_char_start = primary.char_start;
+    let match_char_end = primary.char_start + matched_surface.chars().count();
 
     Ok(Some(LookupResponse {
         matched_surface,
+        match_char_start,
+        match_char_end,
         in_context_reading,
         ruby_segments: primary.ruby_segments.clone(),
         alternative_readings,
@@ -305,21 +322,25 @@ pub fn search_dictionary(
 
     let mut seen_ids: HashSet<i64> = results.iter().map(|e| e.id).collect();
     let fts_query = format!("\"{}\"", trimmed.replace('"', "\"\""));
+    // Bound FTS5 scan with a fast inner LIMIT so broad queries stay <10ms.
     let sql = match mode {
         DictLangMode::En => {
             "SELECT e.id, e.source, e.lang, e.expression, e.reading, e.alt_readings, e.pos, e.glosses, e.pitch, e.priority \
-             FROM entries_fts f JOIN entries e ON e.id = f.rowid \
-             WHERE entries_fts MATCH ?1 AND e.lang = 'en' ORDER BY e.priority DESC LIMIT ?2"
+             FROM (SELECT rowid FROM entries_fts WHERE entries_fts MATCH ?1 LIMIT 200) f \
+             JOIN entries e ON e.id = f.rowid \
+             WHERE e.lang = 'en' ORDER BY e.priority DESC LIMIT ?2"
         }
         DictLangMode::Ja => {
             "SELECT e.id, e.source, e.lang, e.expression, e.reading, e.alt_readings, e.pos, e.glosses, e.pitch, e.priority \
-             FROM entries_fts f JOIN entries e ON e.id = f.rowid \
-             WHERE entries_fts MATCH ?1 AND e.lang = 'ja' ORDER BY e.priority DESC LIMIT ?2"
+             FROM (SELECT rowid FROM entries_fts WHERE entries_fts MATCH ?1 LIMIT 200) f \
+             JOIN entries e ON e.id = f.rowid \
+             WHERE e.lang = 'ja' ORDER BY e.priority DESC LIMIT ?2"
         }
         DictLangMode::Both => {
             "SELECT e.id, e.source, e.lang, e.expression, e.reading, e.alt_readings, e.pos, e.glosses, e.pitch, e.priority \
-             FROM entries_fts f JOIN entries e ON e.id = f.rowid \
-             WHERE entries_fts MATCH ?1 ORDER BY e.priority DESC LIMIT ?2"
+             FROM (SELECT rowid FROM entries_fts WHERE entries_fts MATCH ?1 LIMIT 250) f \
+             JOIN entries e ON e.id = f.rowid \
+             ORDER BY e.priority DESC LIMIT ?2"
         }
     };
 

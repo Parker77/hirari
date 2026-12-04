@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="ja" data-theme="kinari">
+<head>
+<meta charset="utf-8">
+<title>設定・情報—Hirari (ひらり)</title>
+<style>
+:root, [data-theme="kinari"] {
+  color-scheme: light;
+  --bg: #F4EFE6;
+  --surface: #EAE3D5;
+  --elevated: #FBF9F4;
+  --ink: #1A1714;
+  --ink-muted: #453F38;
+  --accent: #8B2013;
+  --accent-ink: #FBF9F4;
+  --rule: rgba(26, 23, 20, 0.20);
+  --control-border: rgba(26, 23, 20, 0.44);
+}
+[data-theme="yodoku"] {
+  color-scheme: dark;
+  --bg: #16181C;
+  --surface: #1E2127;
+  --elevated: #252931;
+  --ink: #EFECE6;
+  --ink-muted: #B8B2A6;
+  --accent: #F5A482;
+  --accent-ink: #16181C;
+  --rule: rgba(239, 236, 230, 0.20);
+  --control-border: rgba(239, 236, 230, 0.44);
+}
+*, *::before, *::after { box-sizing: border-box; }
+input[type="checkbox"] { accent-color: var(--accent); }
+body {
+  font-family: "BIZ UDPGothic", "Yu Gothic UI", "Segoe UI", sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+  max-width: 44rem;
+  margin: 2.5rem auto;
+  padding: 0 1.5rem 4rem;
+  line-height: 1.75;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+button, input, select { font: inherit; color: inherit; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+h1 {
+  font-family: "BIZ UDPMincho", "Yu Mincho", serif;
+  font-size: 1.7rem;
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: 0.5rem;
+  margin-bottom: 1.5rem;
+}
+h2 { font-size: 1.05rem; margin: 1.6rem 0 0.7rem; color: var(--accent); }
+.card {
+  background: var(--elevated);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  padding: 1rem 1.2rem;
+  margin-bottom: 1rem;
+}
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+.row:last-child { border-bottom: none; }
+label { font-weight: 600; }
+.desc { font-size: 0.85rem; color: var(--ink-muted); font-weight: 400; }
+select, input[type="number"] {
+  background: var(--bg);
+  border: 1px solid var(--control-border);
+  border-radius: 3px;
+  padding: 4px 8px;
+}
+.btn-group { display: flex; gap: 6px; }
+.toggle-btn {
+  border: 1px solid var(--control-border);
+  background: var(--bg);
+  padding: 5px 12px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.toggle-btn[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+pre {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  padding: 0.8rem;
+  border-radius: 3px;
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+  max-height: 220px;
+  overflow-y: auto;
+  color: var(--ink);
+}
+ul { margin-left: 1.3rem; font-size: 0.9rem; }
+li { margin-bottom: 0.3rem; }
+</style>
+</head>
+<body>
+<h1>設定・情報—Hirari (ひらり)</h1>
+
+<h2>外観と読みやすさ / Appearance & Reading</h2>
+<div class="card">
+  <div class="row">
+    <div>
+      <label id="lbl-theme">テーマ / Theme (WCAG AAA)</label>
+      <div class="desc">生成り (Kinari Light) / 夜読 (Yodoku Dark)</div>
+    </div>
+    <div class="btn-group" role="group" aria-labelledby="lbl-theme">
+      <button class="toggle-btn" id="btn-kinari" aria-pressed="true">生成り Light</button>
+      <button class="toggle-btn" id="btn-yodoku" aria-pressed="false">夜読 Dark</button>
+    </div>
+  </div>
+  <div class="row">
+    <div>
+      <label for="chk-default-js">デフォルトでJavaScriptを有効 / Default JavaScript ON</label>
+      <div class="desc">新しいタブの初期設定（各タブのツールバーで個別に切り替え可能）</div>
+    </div>
+    <input id="chk-default-js" type="checkbox" checked style="width:18px;height:18px;cursor:pointer;">
+  </div>
+  <div class="row">
+    <div>
+      <label for="chk-highlight">ホバー強調表示 / Gentle Hover Highlight</label>
+      <div class="desc">辞書ツールチップ対象の単語に控えめな角丸ハイライトを表示します</div>
+    </div>
+    <input id="chk-highlight" type="checkbox" checked style="width:18px;height:18px;cursor:pointer;">
+  </div>
+  <div class="row">
+    <div>
+      <label for="sel-font">リーダー書体 / Reader Font</label>
+    </div>
+    <select id="sel-font">
+      <option value="biz_udp_mincho">BIZ UDPMincho (明朝)</option>
+      <option value="biz_udp_gothic">BIZ UDPGothic (ゴシック)</option>
+      <option value="noto_serif_jp">Noto Serif JP</option>
+      <option value="noto_sans_jp">Noto Sans JP</option>
+      <option value="shippori_mincho">Shippori Mincho</option>
+    </select>
+  </div>
+  <div class="row">
+    <div>
+      <label for="num-size">リーダー文字サイズ / Reader Font Size (px)</label>
+    </div>
+    <input id="num-size" type="number" min="14" max="32" value="19" style="width:74px;">
+  </div>
+</div>
+
+<h2>キーボードショートカット / Shortcuts</h2>
+<div class="card">
+  <ul>
+    <li><strong>Ctrl+T</strong>: 新しいタブ / <strong>Ctrl+W</strong>: タブを閉じる / <strong>中クリック</strong>: タブを閉じる・リンクを背景タブで開く</li>
+    <li><strong>Ctrl+Tab / Ctrl+Shift+Tab</strong>: タブ切り替え / <strong>Ctrl+L</strong>: URL・辞書検索バーにフォーカス</li>
+    <li><strong>Ctrl+R / F5</strong>: 再読み込み / <strong>Alt+← / Alt+→</strong>: 戻る・進む / <strong>F6</strong>: フォーカス領域を循環</li>
+    <li><strong>縦書きリーダー</strong>: マウスホイール上下で横スクロール、<strong>←/→/Space/PageUp/PageDown/Home/End</strong> で移動</li>
+  </ul>
+</div>
+
+<h2>免責事項・ライセンス・帰属 / Disclaimer, License & Notices</h2>
+<div class="card">
+  <p style="font-size:0.9rem;margin-bottom:0.8rem;">
+    <strong>免責事項 / Disclaimer:</strong> Hirari (ひらり) は完全オフライン辞書を備えた独立系オープンソースブラウザです。テレメトリ・解析・自動通信サーバーは一切持ちません。スタートページに記載された外部サイト（Wikipedia、青空文庫、NHK等）とは一切提携・関係していません。
+  </p>
+  <p style="font-size:0.9rem;margin-bottom:0.6rem;">
+    <strong>License:</strong> GNU Affero General Public License v3.0 (<strong>AGPL-3.0-only</strong>)—<a href="https://www.gnu.org/licenses/agpl-3.0.txt" style="color:var(--accent);">gnu.org/licenses/agpl-3.0.txt</a>
+  </p>
+  <details>
+    <summary style="cursor:pointer;font-weight:600;margin-bottom:0.5rem;">サードパーティ帰属表示 / Third-Party Notices</summary>
+    <pre id="notices-box">UniDic (unidic-cwj-3.1.1)—NINJAL (BSD-3-Clause)
+JMdict &amp; KANJIDIC2—EDRDG (CC BY-SA 4.0)
+Japanese Wiktionary (ja.wiktionary.org via Kaikki)—CC BY-SA 4.0
+Tatoeba Corpus—CC BY 2.0 FR
+EasyList, EasyPrivacy, AdGuard Japanese Filter—GPLv3 / CC BY-SA 3.0
+vibrato (MIT/Apache-2.0), adblock-rust (MPL-2.0), rusqlite (MIT), windows-rs &amp; webview2-com (MIT/Apache-2.0)</pre>
+  </details>
+</div>
+
+<script>
+(() => {
+  const send = (msg) => window.chrome.webview.postMessage(msg);
+  const btnKinari = document.getElementById("btn-kinari");
+  const btnYodoku = document.getElementById("btn-yodoku");
+  const chkDefaultJs = document.getElementById("chk-default-js");
+  const chkHighlight = document.getElementById("chk-highlight");
+  const selFont = document.getElementById("sel-font");
+  const numSize = document.getElementById("num-size");
+
+  let settings = { theme: "kinari", hover_highlight: true, default_js_enabled: true, reader_font: "biz_udp_mincho", reader_font_size: 19 };
+
+  function applyUI() {
+    document.documentElement.setAttribute("data-theme", settings.theme);
+    btnKinari.setAttribute("aria-pressed", settings.theme === "kinari" ? "true" : "false");
+    btnYodoku.setAttribute("aria-pressed", settings.theme === "yodoku" ? "true" : "false");
+    chkDefaultJs.checked = settings.default_js_enabled !== false;
+    chkHighlight.checked = !!settings.hover_highlight;
+    selFont.value = settings.reader_font || "biz_udp_mincho";
+    numSize.value = settings.reader_font_size || 19;
+  }
+
+  function push() {
+    applyUI();
+    send({ type: "update_settings", settings });
+  }
+
+  btnKinari.addEventListener("click", () => { settings.theme = "kinari"; push(); });
+  btnYodoku.addEventListener("click", () => { settings.theme = "yodoku"; push(); });
+  chkDefaultJs.addEventListener("change", () => { settings.default_js_enabled = chkDefaultJs.checked; push(); });
+  chkHighlight.addEventListener("change", () => { settings.hover_highlight = chkHighlight.checked; push(); });
+  selFont.addEventListener("change", () => { settings.reader_font = selFont.value; push(); });
+  numSize.addEventListener("change", () => {
+    const v = parseInt(numSize.value, 10);
+    settings.reader_font_size = isNaN(v) ? 19 : Math.max(14, Math.min(32, v));
+    push();
+  });
+
+  window.chrome.webview.addEventListener("message", (ev) => {
+    const msg = ev.data;
+    if (msg && msg.type === "settings_state" && msg.settings) {
+      settings = msg.settings;
+      applyUI();
+    }
+  });
+})();
+</script>
+</body>
+</html>

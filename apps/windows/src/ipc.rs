@@ -1,12 +1,13 @@
 //! Hardened JSON IPC message definitions (Channel A: untrusted webpages vs Channel B: trusted Chrome/Panel).
 
-use hirari_dict::DictLangMode;
 use hirari_reader::WritingMode;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
+use crate::settings::UserSettings;
+
 /// Channel A: Messages accepted from untrusted external webpages (`content_inject.js`).
-/// STRICTLY read-only linguistic queries.
+/// STRICTLY read-only linguistic queries & safe middle-click open-in-background-tab.
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ContentMessage {
@@ -19,13 +20,17 @@ pub enum ContentMessage {
         #[serde(rename = "pinToPanel", default)]
         pin_to_panel: bool,
     },
+    OpenLinkBg {
+        url: String,
+    },
 }
 
-/// Channel B: Messages accepted ONLY from trusted local Chrome & Side-Panel WebViews.
+/// Channel B: Messages accepted ONLY from trusted local Chrome, Side-Panel, & Settings WebViews.
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ChromeMessage {
     ChromeReady,
+    PanelReady,
     TabNew {
         #[serde(default)]
         url: String,
@@ -37,6 +42,12 @@ pub enum ChromeMessage {
     TabClose {
         #[serde(rename = "tabId")]
         tab_id: u32,
+    },
+    TabReorder {
+        #[serde(rename = "fromId")]
+        from_id: u32,
+        #[serde(rename = "toId")]
+        to_id: u32,
     },
     Navigate {
         input: String,
@@ -52,12 +63,17 @@ pub enum ChromeMessage {
         writing_mode: WritingMode,
     },
     TogglePanel,
-    SetDictMode {
-        mode: DictLangMode,
+    OpenSettings,
+    UpdateSettings {
+        settings: UserSettings,
     },
     DictSearch {
         query: String,
     },
+    WindowMinimize,
+    WindowToggleMaximize,
+    WindowClose,
+    WindowDrag,
 }
 
 #[derive(Debug, Serialize)]
@@ -72,6 +88,9 @@ pub fn parse_omnibox_url(input: &str) -> Option<String> {
     let trimmed = input.trim();
     if trimmed.is_empty() || trimmed.contains(' ') {
         return None;
+    }
+    if trimmed == "hirari://settings" || trimmed == "hirari://about" {
+        return Some(trimmed.to_string());
     }
     if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
         return Url::parse(trimmed).ok().map(|u| u.to_string());

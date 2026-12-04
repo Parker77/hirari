@@ -1,56 +1,135 @@
 <!DOCTYPE html>
-<html lang="ja">
+<html lang="ja" data-theme="kinari">
 <head>
 <meta charset="utf-8">
-<title>ひらり — Hirari</title>
+<title>ひらり—Hirari</title>
 <style>
+:root, [data-theme="kinari"] {
+  --bg: #F4EFE6;
+  --elevated: #FBF9F4;
+  --ink: #1A1714;
+  --ink-muted: #453F38;
+  --accent: #8B2013;
+  --accent-soft: rgba(139, 32, 19, 0.10);
+  --rule: rgba(26, 23, 20, 0.20);
+  --control-border: rgba(26, 23, 20, 0.42);
+}
+[data-theme="yodoku"] {
+  --bg: #16181C;
+  --elevated: #22262E;
+  --ink: #EFECE6;
+  --ink-muted: #B8B2A6;
+  --accent: #F5A482;
+  --accent-soft: rgba(245, 164, 130, 0.14);
+  --rule: rgba(239, 236, 230, 0.20);
+  --control-border: rgba(239, 236, 230, 0.42);
+}
+*, *::before, *::after { box-sizing: border-box; }
 body {
   font-family: "BIZ UDPMincho", "Yu Mincho", "Noto Serif JP", serif;
-  background: #faf8f5;
-  color: #1c1917;
-  max-width: 40em;
-  margin: 4rem auto;
-  padding: 0 1.5rem;
+  background: var(--bg);
+  color: var(--ink);
+  max-width: 42em;
+  margin: 3.5rem auto;
+  padding: 0 1.5rem 3rem;
   line-height: 2.0;
   line-break: strict;
+  transition: background-color 0.2s ease, color 0.2s ease;
 }
-h1 { font-size: 2rem; margin-bottom: 0.25rem; }
-.sub { color: #57534e; font-size: 0.95rem; margin-bottom: 2rem; font-family: "BIZ UDPGothic", sans-serif; }
+.masthead {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: 0.9rem;
+  margin-bottom: 1.5rem;
+}
+.seal {
+  width: 40px;
+  height: 40px;
+  border: 2px solid var(--accent);
+  color: var(--accent);
+  background: var(--elevated);
+  border-radius: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 19px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+h1 { font-size: 1.9rem; margin: 0; line-height: 1.2; }
+.sub {
+  color: var(--ink-muted);
+  font-size: 0.9rem;
+  margin-top: 2px;
+  font-family: "BIZ UDPGothic", "Yu Gothic UI", sans-serif;
+}
 .sample {
-  background: #fff;
-  border: 1px solid #e7e5e4;
-  border-radius: 8px;
-  padding: 1.2rem 1.5rem;
-  margin-bottom: 2rem;
+  background: var(--elevated);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  padding: 1.25rem 1.5rem;
+  margin-bottom: 1.75rem;
   font-size: 1.15rem;
 }
-.links { display: flex; flex-wrap: wrap; gap: 10px; font-family: "BIZ UDPGothic", sans-serif; }
+.sample p { margin: 0 0 0.85em 0; }
+.sample p:last-child { margin-bottom: 0; }
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 2.25rem;
+  font-family: "BIZ UDPGothic", "Yu Gothic UI", sans-serif;
+}
 .links a {
   display: inline-block;
   padding: 8px 14px;
-  border: 1px solid #d6d3cd;
-  border-radius: 6px;
-  background: #fff;
-  color: #1d4ed8;
+  border: 1px solid var(--control-border);
+  border-radius: 3px;
+  background: var(--elevated);
+  color: var(--accent);
   text-decoration: none;
   font-size: 0.9rem;
+  font-weight: 600;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
 }
-.links a:hover { background: #eff6ff; }
+.links a:hover { background: var(--accent-soft); border-color: var(--accent); }
+.links a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.disclaimer {
+  font-family: "BIZ UDPGothic", "Yu Gothic UI", sans-serif;
+  font-size: 0.8rem;
+  line-height: 1.6;
+  color: var(--ink-muted);
+  border-top: 1px solid var(--rule);
+  padding-top: 0.9rem;
+}
 </style>
 </head>
 <body>
-<h1>ひらり <span style="font-weight:400;font-size:1.2rem;color:#78716c;">Hirari</span></h1>
-<p class="sub">軽量・オフライン辞書内蔵の日本語イマージョンブラウザ（起動時ネットワーク通信ゼロ）</p>
+<header class="masthead">
+  <div class="seal" aria-hidden="true">ひ</div>
+  <div>
+    <h1>ひらり <span style="font-weight:400;font-size:1.15rem;color:var(--ink-muted);">Hirari</span></h1>
+    <div class="sub">軽量・オフライン辞書内蔵の日本語イマージョンブラウザ（起動時ネットワーク通信ゼロ）</div>
+  </div>
+</header>
 
-<div class="sample">
-  <p>今日はいい天気ですね。曲がり角の向こうに小さな本屋があります。</p>
-  <p>昨日の晩ご飯は食べさせられなかったけれど、明日こそ美味しいラーメンを食べに行きたい。</p>
-</div>
+<main>
+  <section class="sample" aria-label="辞書テスト用サンプル文">
+    <p>今日はいい天気ですね。曲がり角の向こうに小さな本屋があります。</p>
+    <p>昨日の晩ご飯は食べさせられなかったけれど、明日こそ美味しいラーメンを食べに行きたい。</p>
+  </section>
 
-<div class="links">
-  <a href="https://ja.wikipedia.org/wiki/%E6%97%A5%E6%9C%AC%E8%AA%9E">Wikipedia 日本語</a>
-  <a href="https://www.aozora.gr.jp/">青空文庫 (Aozora Bunko)</a>
-  <a href="https://www3.nhk.or.jp/news/easy/">NHK NEWS WEB EASY</a>
-</div>
+  <nav class="links" aria-label="日本語読み物リンク">
+    <a href="https://ja.wikipedia.org/wiki/%E6%97%A5%E6%9C%AC%E8%AA%9E">Wikipedia 日本語</a>
+    <a href="https://www.aozora.gr.jp/">青空文庫 (Aozora Bunko)</a>
+    <a href="https://www3.nhk.or.jp/news/easy/">NHK NEWS WEB EASY</a>
+  </nav>
+</main>
+
+<footer class="disclaimer">
+  免責事項 / Disclaimer: Hirari (ひらり) は独立したオープンソースソフトウェアであり、上記リンク先の外部サイト（Wikipedia、青空文庫、NHK等）とは一切関係・提携していません。
+</footer>
 </body>
 </html>

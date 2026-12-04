@@ -1,124 +1,210 @@
 <!DOCTYPE html>
-<html lang="ja">
+<html lang="ja" data-theme="kinari">
 <head>
 <meta charset="utf-8">
 <style>
-* { box-sizing: border-box; margin: 0; padding: 0; }
+:root, [data-theme="kinari"] {
+  --bg: #F4EFE6;
+  --surface: #EAE3D5;
+  --elevated: #FBF9F4;
+  --ink: #1A1714;
+  --ink-muted: #453F38;
+  --accent: #8B2013;
+  --accent-ink: #FBF9F4;
+  --accent-soft: rgba(139, 32, 19, 0.11);
+  --rule: rgba(26, 23, 20, 0.18);
+  --control-border: rgba(26, 23, 20, 0.44);
+}
+[data-theme="yodoku"] {
+  --bg: #16181C;
+  --surface: #1E2127;
+  --elevated: #252931;
+  --ink: #EFECE6;
+  --ink-muted: #B8B2A6;
+  --accent: #F5A482;
+  --accent-ink: #16181C;
+  --accent-soft: rgba(245, 164, 130, 0.16);
+  --rule: rgba(239, 236, 230, 0.18);
+  --control-border: rgba(239, 236, 230, 0.44);
+}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 html, body {
   height: 100%;
+  display: flex;
+  flex-direction: column;
   font-family: "BIZ UDPGothic", "Yu Gothic UI", "Segoe UI", sans-serif;
   font-size: 13px;
-  line-height: 1.6;
-  background: #faf8f5;
-  color: #1c1917;
-  border-left: 1px solid #d6d3cd;
+  line-height: 1.65;
+  background: var(--bg);
+  color: var(--ink);
+  border-left: 1px solid var(--rule);
+  transition: background-color 0.2s ease, color 0.2s ease;
 }
+button, input, select { font: inherit; color: inherit; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
 #header {
-  position: sticky;
-  top: 0;
-  background: #f5f3ef;
-  border-bottom: 1px solid #d6d3cd;
-  padding: 8px;
+  flex-shrink: 0;
+  background: var(--surface);
+  border-bottom: 1px solid var(--rule);
+  padding: 8px 10px;
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
-#search-row { display: flex; gap: 6px; }
 #search-input {
-  flex: 1;
-  height: 28px;
-  padding: 0 8px;
-  border: 1px solid #c7c3bc;
-  border-radius: 5px;
+  width: 100%;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--control-border);
+  border-radius: 3px;
+  background: var(--elevated);
+  color: var(--ink);
   font-size: 13px;
 }
 #mode-row { display: flex; gap: 4px; }
 .mode-btn {
   flex: 1;
-  border: 1px solid #d6d3cd;
-  background: #fff;
-  border-radius: 4px;
-  padding: 3px 6px;
+  border: 1px solid var(--control-border);
+  background: var(--elevated);
+  color: var(--ink);
+  border-radius: 3px;
+  padding: 4px 6px;
   font-size: 12px;
   cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
 }
-.mode-btn.active { background: #1c1917; color: #fff; border-color: #1c1917; }
-#content { padding: 12px; overflow-y: auto; }
-.empty { color: #78716c; text-align: center; margin-top: 24px; }
-.headword { font-size: 24px; font-weight: 700; margin-bottom: 4px; }
-.headword ruby rt { font-size: 11px; color: #2563eb; font-weight: 500; }
+.mode-btn:hover { border-color: var(--accent); color: var(--accent); }
+.mode-btn[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+#loading {
+  display: none;
+  padding: 6px 12px;
+  font-size: 12px;
+  color: var(--ink-muted);
+  border-bottom: 1px solid var(--rule);
+}
+#content {
+  flex: 1;
+  padding: 12px;
+  overflow-y: auto;
+}
+.empty { color: var(--ink-muted); text-align: center; margin-top: 28px; }
+.headword {
+  font-family: "BIZ UDPMincho", "Yu Mincho", serif;
+  font-size: 26px;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+.headword ruby rt { font-family: "BIZ UDPGothic", sans-serif; font-size: 11px; color: var(--accent); font-weight: 600; }
 .reading-badge {
   display: inline-block;
-  background: #dbeafe;
-  color: #1e40af;
-  padding: 1px 8px;
-  border-radius: 99px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  padding: 1px 9px;
+  border-radius: 2px;
   font-size: 12px;
+  font-weight: 600;
   margin-right: 6px;
 }
-.alt-readings { color: #57534e; font-size: 12px; margin: 4px 0 8px; }
-.inflection { color: #7c3aed; font-size: 12px; margin-bottom: 8px; }
+.alt-readings { color: var(--ink-muted); font-size: 12px; margin: 6px 0 6px; }
+.inflection { color: var(--accent); font-size: 12px; margin-bottom: 6px; font-weight: 600; }
 .section-title {
   font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: #78716c;
+  letter-spacing: 0.08em;
+  color: var(--ink-muted);
   margin: 14px 0 6px;
-  border-bottom: 1px solid #e7e5e4;
-  padding-bottom: 2px;
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: 3px;
+  font-weight: 600;
 }
 .entry {
-  background: #fff;
-  border: 1px solid #e7e5e4;
-  border-radius: 6px;
-  padding: 8px 10px;
+  background: var(--elevated);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  padding: 9px 11px;
   margin-bottom: 8px;
 }
-.entry-meta { font-size: 11px; color: #78716c; margin-bottom: 4px; display: flex; gap: 6px; }
-.entry-gloss { margin-left: 16px; }
+.entry-meta { font-size: 11.5px; color: var(--ink-muted); margin-bottom: 4px; }
+.entry-gloss { margin-left: 18px; }
+.entry-gloss li { margin-bottom: 2px; }
 .kanji-card {
-  background: #fff;
-  border: 1px solid #e7e5e4;
-  border-radius: 6px;
+  background: var(--elevated);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
   padding: 8px 10px;
   margin-bottom: 6px;
   display: flex;
   gap: 10px;
   align-items: flex-start;
 }
-.kanji-char { font-size: 26px; font-weight: 700; line-height: 1.1; min-width: 32px; text-align: center; }
+.kanji-char {
+  font-family: "BIZ UDPMincho", "Yu Mincho", serif;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.1;
+  min-width: 34px;
+  text-align: center;
+  color: var(--accent);
+}
 .example {
-  background: #fff;
-  border: 1px solid #e7e5e4;
-  border-radius: 6px;
+  background: var(--elevated);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
   padding: 8px 10px;
   margin-bottom: 6px;
 }
-.example-ja { font-size: 14px; line-height: 1.9; }
-.example-ja ruby rt { font-size: 9px; color: #57534e; }
-.example-en { font-size: 12px; color: #57534e; margin-top: 2px; }
+.example-ja { font-family: "BIZ UDPMincho", "Yu Mincho", serif; font-size: 15px; line-height: 1.95; }
+.example-ja ruby rt { font-family: "BIZ UDPGothic", sans-serif; font-size: 9.5px; color: var(--ink-muted); }
+.example-en { font-size: 12px; color: var(--ink-muted); margin-top: 3px; }
 </style>
 </head>
-<body>
+<body role="complementary" aria-label="日本語辞書パネル">
 <div id="header">
-  <div id="search-row">
-    <input id="search-input" type="text" placeholder="オフライン辞書検索 (漢字・かな・英語)..." spellcheck="false">
-  </div>
-  <div id="mode-row">
-    <button class="mode-btn active" data-mode="en">EN (JMdict)</button>
-    <button class="mode-btn" data-mode="ja">日本語 (J-J)</button>
-    <button class="mode-btn" data-mode="both">両方</button>
+  <input id="search-input" type="text" aria-label="オフライン辞書検索" placeholder="オフライン辞書検索 (漢字・かな・英語)..." spellcheck="false">
+  <div id="mode-row" role="group" aria-label="辞書表示モード">
+    <button class="mode-btn" data-mode="en" aria-pressed="true">EN (JMdict)</button>
+    <button class="mode-btn" data-mode="ja" aria-pressed="false">日本語 (J-J)</button>
+    <button class="mode-btn" data-mode="both" aria-pressed="false">両方</button>
   </div>
 </div>
-<div id="content">
+<div id="loading" role="status" aria-live="polite">検索中…</div>
+<main id="content" aria-live="polite">
   <div class="empty">日本語のテキストにカーソルを合わせるかクリックすると、ここに読み方・意味・漢字・例文が表示されます。</div>
-</div>
+</main>
 <script>
 (() => {
   const send = (msg) => window.chrome.webview.postMessage(msg);
   const content = document.getElementById("content");
   const searchInput = document.getElementById("search-input");
+  const loadingEl = document.getElementById("loading");
   const modeBtns = Array.from(document.querySelectorAll(".mode-btn"));
+
+  let activeMode = "en";
+  // Store ONLY the single current lookup or search (fetched in 'both' mode) for 0ms switching!
+  let currentView = null; // { kind: 'lookup', data } | { kind: 'search', query, entries }
+  let loadingTimer = null;
+
+  function setLoading(show) {
+    clearTimeout(loadingTimer);
+    if (show) {
+      loadingTimer = setTimeout(() => { loadingEl.style.display = "block"; }, 120);
+    } else {
+      loadingEl.style.display = "none";
+    }
+  }
+
+  function filterEntriesByMode(entries) {
+    if (!entries) return [];
+    if (activeMode === "en") return entries.filter((e) => e.lang === "en");
+    if (activeMode === "ja") return entries.filter((e) => e.lang === "ja");
+    return entries;
+  }
 
   function appendRubySegments(parent, segments) {
     for (const seg of segments) {
@@ -136,6 +222,13 @@ html, body {
   }
 
   function renderEntries(container, entries) {
+    if (!entries.length) {
+      const empty = document.createElement("div");
+      empty.className = "empty";
+      empty.textContent = "この辞書モードでは項目が見つかりませんでした。";
+      container.appendChild(empty);
+      return;
+    }
     for (const e of entries) {
       const card = document.createElement("div");
       card.className = "entry";
@@ -145,7 +238,7 @@ html, body {
       card.appendChild(meta);
       const ol = document.createElement("ol");
       ol.className = "entry-gloss";
-      for (const g of e.glosses.slice(0, 6)) {
+      for (const g of (e.glosses || []).slice(0, 6)) {
         const li = document.createElement("li");
         li.textContent = g;
         ol.appendChild(li);
@@ -155,131 +248,143 @@ html, body {
     }
   }
 
-  function renderLookup(data) {
+  function renderCurrent(resetScroll) {
+    if (!currentView) return;
     content.textContent = "";
-    const hw = document.createElement("div");
-    hw.className = "headword";
-    if (data.ruby_segments && data.ruby_segments.length) {
-      appendRubySegments(hw, data.ruby_segments);
-    } else {
-      hw.textContent = data.matched_surface;
-    }
-    content.appendChild(hw);
+    if (resetScroll) content.scrollTop = 0;
 
-    const badge = document.createElement("span");
-    badge.className = "reading-badge";
-    badge.textContent = "文脈の読み: " + data.in_context_reading;
-    content.appendChild(badge);
+    if (currentView.kind === "lookup") {
+      const data = currentView.data;
+      const hw = document.createElement("div");
+      hw.className = "headword";
+      if (data.ruby_segments && data.ruby_segments.length) {
+        appendRubySegments(hw, data.ruby_segments);
+      } else {
+        hw.textContent = data.matched_surface;
+      }
+      content.appendChild(hw);
 
-    if (data.alternative_readings && data.alternative_readings.length) {
-      const alt = document.createElement("div");
-      alt.className = "alt-readings";
-      alt.textContent = "他の読み: " + data.alternative_readings.join("・");
-      content.appendChild(alt);
-    }
+      const badge = document.createElement("span");
+      badge.className = "reading-badge";
+      badge.textContent = "文脈の読み: " + data.in_context_reading;
+      content.appendChild(badge);
 
-    if (data.inflection_chain && data.inflection_chain.length) {
-      const inf = document.createElement("div");
-      inf.className = "inflection";
-      inf.textContent = "活用: " + data.inflection_chain.join(" → ");
-      content.appendChild(inf);
-    }
+      if (data.alternative_readings && data.alternative_readings.length) {
+        const alt = document.createElement("div");
+        alt.className = "alt-readings";
+        alt.textContent = "他の読み: " + data.alternative_readings.join("・");
+        content.appendChild(alt);
+      }
 
-    if (data.entries && data.entries.length) {
+      if (data.inflection_chain && data.inflection_chain.length) {
+        const inf = document.createElement("div");
+        inf.className = "inflection";
+        inf.textContent = "活用: " + data.inflection_chain.join(" → ");
+        content.appendChild(inf);
+      }
+
       const st = document.createElement("div");
       st.className = "section-title";
       st.textContent = "意味 / Definitions";
       content.appendChild(st);
-      renderEntries(content, data.entries);
-    }
+      renderEntries(content, filterEntriesByMode(data.entries));
 
-    if (data.kanji_breakdown && data.kanji_breakdown.length) {
+      if (data.kanji_breakdown && data.kanji_breakdown.length) {
+        const kst = document.createElement("div");
+        kst.className = "section-title";
+        kst.textContent = "漢字 / Kanji";
+        content.appendChild(kst);
+        for (const k of data.kanji_breakdown) {
+          const card = document.createElement("div");
+          card.className = "kanji-card";
+          const ch = document.createElement("div");
+          ch.className = "kanji-char";
+          ch.textContent = k.literal;
+          const info = document.createElement("div");
+          const r = document.createElement("div");
+          r.textContent = `音: ${(k.onyomi || []).join("・")} / 訓: ${(k.kunyomi || []).join("・")}`;
+          const m = document.createElement("div");
+          m.style.color = "var(--ink-muted)";
+          m.textContent = (k.meanings_en || []).slice(0, 5).join(", ");
+          info.appendChild(r);
+          info.appendChild(m);
+          card.appendChild(ch);
+          card.appendChild(info);
+          content.appendChild(card);
+        }
+      }
+
+      if (data.examples && data.examples.length) {
+        const est = document.createElement("div");
+        est.className = "section-title";
+        est.textContent = "例文 / Examples (Tatoeba)";
+        content.appendChild(est);
+        for (const ex of data.examples) {
+          const card = document.createElement("div");
+          card.className = "example";
+          const ja = document.createElement("div");
+          ja.className = "example-ja";
+          appendRubySegments(ja, ex.ruby_segments || [{ text: ex.ja, ruby: null }]);
+          const en = document.createElement("div");
+          en.className = "example-en";
+          en.textContent = ex.en;
+          card.appendChild(ja);
+          card.appendChild(en);
+          content.appendChild(card);
+        }
+      }
+    } else if (currentView.kind === "search") {
+      const filtered = filterEntriesByMode(currentView.entries);
       const st = document.createElement("div");
       st.className = "section-title";
-      st.textContent = "漢字 / Kanji";
+      st.textContent = `検索結果: ${currentView.query} (${filtered.length})`;
       content.appendChild(st);
-      for (const k of data.kanji_breakdown) {
-        const card = document.createElement("div");
-        card.className = "kanji-card";
-        const ch = document.createElement("div");
-        ch.className = "kanji-char";
-        ch.textContent = k.literal;
-        const info = document.createElement("div");
-        const r = document.createElement("div");
-        r.textContent = `音: ${(k.onyomi || []).join("・")} / 訓: ${(k.kunyomi || []).join("・")}`;
-        const m = document.createElement("div");
-        m.style.color = "#57534e";
-        m.textContent = (k.meanings_en || []).slice(0, 5).join(", ");
-        info.appendChild(r);
-        info.appendChild(m);
-        card.appendChild(ch);
-        card.appendChild(info);
-        content.appendChild(card);
-      }
+      renderEntries(content, filtered);
     }
-
-    if (data.examples && data.examples.length) {
-      const st = document.createElement("div");
-      st.className = "section-title";
-      st.textContent = "例文 / Examples (Tatoeba)";
-      content.appendChild(st);
-      for (const ex of data.examples) {
-        const card = document.createElement("div");
-        card.className = "example";
-        const ja = document.createElement("div");
-        ja.className = "example-ja";
-        appendRubySegments(ja, ex.ruby_segments || [{ text: ex.ja, ruby: null }]);
-        const en = document.createElement("div");
-        en.className = "example-en";
-        en.textContent = ex.en;
-        card.appendChild(ja);
-        card.appendChild(en);
-        content.appendChild(card);
-      }
-    }
-  }
-
-  function renderSearch(query, entries) {
-    content.textContent = "";
-    const st = document.createElement("div");
-    st.className = "section-title";
-    st.textContent = `検索結果: ${query} (${entries.length})`;
-    content.appendChild(st);
-    if (!entries.length) {
-      const empty = document.createElement("div");
-      empty.className = "empty";
-      empty.textContent = "該当する項目が見つかりませんでした。";
-      content.appendChild(empty);
-      return;
-    }
-    renderEntries(content, entries);
   }
 
   modeBtns.forEach((btn) => {
     btn.addEventListener("click", () => {
-      modeBtns.forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      send({ type: "set_dict_mode", mode: btn.dataset.mode });
+      activeMode = btn.dataset.mode;
+      modeBtns.forEach((b) => b.setAttribute("aria-pressed", b === btn ? "true" : "false"));
+      // Instant 0ms re-render from already-fetched currentView — zero redundant DB lookup!
+      if (currentView) {
+        renderCurrent(true);
+      } else if (searchInput.value.trim()) {
+        setLoading(true);
+        send({ type: "dict_search", query: searchInput.value.trim() });
+      }
     });
   });
 
   searchInput.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
       const q = searchInput.value.trim();
-      if (q) send({ type: "dict_search", query: q });
+      if (q) {
+        setLoading(true);
+        send({ type: "dict_search", query: q });
+      }
     }
   });
 
   window.chrome.webview.addEventListener("message", (ev) => {
     const msg = ev.data;
     if (!msg) return;
-    if (msg.type === "panel_lookup" && msg.data) {
-      renderLookup(msg.data);
+    if (msg.type === "set_theme") {
+      document.documentElement.setAttribute("data-theme", msg.theme || "kinari");
+    } else if (msg.type === "panel_lookup" && msg.data) {
+      setLoading(false);
+      currentView = { kind: "lookup", data: msg.data };
+      renderCurrent(true);
     } else if (msg.type === "panel_search") {
+      setLoading(false);
       searchInput.value = msg.query || "";
-      renderSearch(msg.query || "", msg.entries || []);
+      currentView = { kind: "search", query: msg.query || "", entries: msg.entries || [] };
+      renderCurrent(true);
     }
   });
+
+  send({ type: "panel_ready" });
 })();
 </script>
 </body>
