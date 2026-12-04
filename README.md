@@ -1,7 +1,7 @@
 <div align="center">
   <img src="apps/windows/assets/hirari-logo.svg" alt="Hirari (ひらり) Logo" width="88" height="88" />
   <h1>Hirari—ひらり</h1>
-  <p><strong>A lightweight, offline-first, open-source web browser built for Japanese-language immersion learning.</strong></p>
+  <p><strong>A lightweight, privacy-first, open-source web browser with built-in offline dictionaries for Japanese-language immersion learning.</strong></p>
   <p>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-8B2013.svg" alt="License: AGPL-3.0-only" /></a>
     <img src="https://img.shields.io/badge/rust-2024%20edition-1A1714.svg" alt="Rust 2024" />
@@ -18,8 +18,8 @@
 
 Modern web browsers are heavy, noisy, and require fragile extension stacks to study Japanese. **Hirari** is a clean-slate, single-binary (~6.7 MB) desktop browser engineered from the ground up for distraction-free Japanese reading:
 
-- **Zero Bloat, Instant Startup**: Pure Rust + Win32 + Windows' built-in Edge WebView2 Runtime (no 150 MB+ Electron/Chromium bundle, no frontend frameworks or `node_modules`). Opens in under 200 ms while loading UniDic asynchronously in the background.
-- **100% Offline Linguistic Core**: Morphological analysis, J-E & J-J dictionaries, kanji breakdowns, and example sentences all run locally in milliseconds.
+- **Zero Bloat, Fast Startup**: Pure Rust + Win32 + Windows' built-in Edge WebView2 Runtime (no 150 MB+ Electron/Chromium bundle, no frontend frameworks or `node_modules`). The browser window opens immediately while UniDic initializes asynchronously in the background.
+- **100% Local Linguistic Core**: Morphological analysis, J-E & J-J dictionaries, kanji breakdowns, and example sentences all run locally on your machine with no external dictionary APIs.
 - **Zero Dial-Home Privacy**: No telemetry, no analytics, no crash-reporting servers, no auto-updater phoning home. Hirari never initiates an outbound network request except for the URLs you explicitly visit.
 - **Aggressive Content Blocking**: Built-in [`adblock-rust`](https://github.com/brave/adblock-rust) network filtering (EasyList, EasyPrivacy, AdGuard Japanese), WebView2 Strict Tracking Prevention, and per-tab or default **JS: ON/OFF** switching.
 
@@ -37,7 +37,7 @@ Modern web browsers are heavy, noisy, and require fragile extension stacks to st
   - Instant 0 ms switching between **EN (JMdict)**, **日本語 (Japanese Wiktionary J-J)**, and **両方 (Both)**
   - **KANJIDIC2** character breakdown (on'yomi, kun'yomi, meanings, stroke count)
   - **Tatoeba** example sentences with furigana
-  - Offline local **Yomitan `.zip`** dictionary import support
+  - Core support in `hirari-dict` for importing local **Yomitan `.zip`** dictionaries *(UI picker on roadmap)*
 
 ### Japanese Typography & Reader Mode
 - **Horizontal (`横`) & Vertical (`縦` / `vertical-rl`) Reader Mode**: Strips navigation, ads, and pre-content boilerplate (such as Wikipedia language lists and toolbars) into a serene reading canvas.
@@ -125,8 +125,8 @@ Launch the browser:
 
 ## Roadmap
 
-- **Windows MVP** *(current)*: Multi-tab frameless WebView2 browser, offline UniDic + JMdict/KANJIDIC2/Ja-Wiktionary/Tatoeba engine, horizontal & vertical Reader Mode, `adblock-rust` + JS toggle, Showa AAA Light/Dark themes.
-- **Immersion Power Features**: Page-wide on-demand furigana toggle, local vocabulary familiarity highlighting (known/learning/new), pitch accent visual graphs, optional local CSV / AnkiConnect export.
+- **Windows MVP** *(current)*: Multi-tab frameless WebView2 browser, local UniDic + JMdict/KANJIDIC2/Ja-Wiktionary/Tatoeba engine, horizontal & vertical Reader Mode, `adblock-rust` + JS toggle, Showa AAA Light/Dark themes.
+- **Immersion Power Features**: In-app Yomitan `.zip` dictionary import UI, page-wide on-demand furigana toggle, local vocabulary familiarity highlighting (known/learning/new), pitch accent visual graphs, optional local CSV / AnkiConnect export.
 - **Native Android Kotlin App (`apps/android/`)**: Jetpack Compose browser chrome + Android System WebView (`shouldInterceptRequest` + `@JavascriptInterface`) sharing 100% of `core/` via `cargo-ndk` + Mozilla **UniFFI**, with mobile tap-to-lookup bottom sheets and paginated vertical reading.
 
 ---
