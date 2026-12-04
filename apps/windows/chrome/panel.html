@@ -52,10 +52,23 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   flex-direction: column;
   gap: 6px;
 }
+#search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+#search-icon {
+  position: absolute;
+  left: 9px;
+  width: 14px;
+  height: 14px;
+  color: var(--ink-muted);
+  pointer-events: none;
+}
 #search-input {
   width: 100%;
   height: 30px;
-  padding: 0 9px;
+  padding: 0 9px 0 28px;
   border: 1px solid var(--control-border);
   border-radius: 3px;
   background: var(--elevated);
@@ -166,7 +179,12 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 </head>
 <body role="complementary" aria-label="日本語辞書パネル">
 <div id="header">
-  <input id="search-input" type="text" aria-label="オフライン辞書検索" placeholder="オフライン辞書検索 (漢字・かな・英語)..." spellcheck="false">
+  <div id="search-wrap">
+    <svg id="search-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+      <circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/>
+    </svg>
+    <input id="search-input" type="text" aria-label="オフライン辞書検索" placeholder="オフライン辞書検索 (漢字・かな・英語)..." spellcheck="false">
+  </div>
   <div id="mode-row" role="group" aria-label="辞書表示モード">
     <button class="mode-btn" data-mode="en" aria-pressed="true">EN (JMdict)</button>
     <button class="mode-btn" data-mode="ja" aria-pressed="false">日本語 (J-J)</button>
