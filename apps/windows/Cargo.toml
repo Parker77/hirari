@@ -22,3 +22,6 @@ url.workspace = true
 webview2-com.workspace = true
 windows.workspace = true
 windows-core.workspace = true
+
+[target.'cfg(target_os = "windows")'.build-dependencies]
+winresource = "0.1"

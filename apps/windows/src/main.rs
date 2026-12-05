@@ -21,12 +21,12 @@ use windows::Win32::UI::HiDpi::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow,
-    DispatchMessageW, GetMessageW, IDC_ARROW, IsZoomed, LoadCursorW, MSG, NCCALCSIZE_PARAMS,
-    PostQuitMessage, RegisterClassW, SW_HIDE, SW_SHOW, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow, TranslateMessage, WM_CLOSE,
-    WM_DESTROY, WM_NCCALCSIZE, WM_SIZE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
+    DispatchMessageW, GetMessageW, IDC_ARROW, IsZoomed, LoadCursorW, LoadIconW, MSG,
+    NCCALCSIZE_PARAMS, PostQuitMessage, RegisterClassW, SW_HIDE, SW_SHOW, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow,
+    TranslateMessage, WM_CLOSE, WM_DESTROY, WM_NCCALCSIZE, WM_SIZE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
 };
-use windows_core::w;
+use windows_core::{PCWSTR, w};
 
 use crate::browser::BrowserApp;
 use crate::engine::HirariCore;
@@ -107,11 +107,19 @@ fn main() {
     let hbr_bg = unsafe { CreateSolidBrush(bg_colorref) };
 
     let hinstance = unsafe { GetModuleHandleW(None).expect("GetModuleHandleW") };
+    let hicon = unsafe {
+        LoadIconW(
+            Some(hinstance.into()),
+            PCWSTR(std::ptr::without_provenance::<u16>(1)),
+        )
+        .unwrap_or_default()
+    };
     let class_name = w!("HirariBrowserWindow");
     let wc = WNDCLASSW {
         style: CS_HREDRAW | CS_VREDRAW,
         lpfnWndProc: Some(wndproc),
         hInstance: hinstance.into(),
+        hIcon: hicon,
         hCursor: unsafe { LoadCursorW(None, IDC_ARROW).unwrap_or_default() },
         hbrBackground: hbr_bg,
         lpszClassName: class_name,
