@@ -96,17 +96,62 @@
   }
 
   /**
-   * Highlights a UTF-16 range [blockStart, blockEnd) across one or more DOM Text nodes
-   * (e.g. `<ruby>盗<rt>ぬす</rt></ruby>まれた` highlights both `盗` and `まれた` cleanly!).
+   * Merges adjacent DOMRects that lie on the same visual line (horizontal or vertical-rl)
+   * so `<ruby>盗<rt>ぬす</rt></ruby>まれた` renders as ONE seamless highlight instead of two overlapping boxes.
+   */
+  function mergeLineRects(rawRects) {
+    const merged = [];
+    for (const r of rawRects) {
+      let cur = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+      let combined = true;
+      while (combined) {
+        combined = false;
+        for (let i = 0; i < merged.length; i++) {
+          const m = merged[i];
+          const wA = cur.right - cur.left;
+          const hA = cur.bottom - cur.top;
+          const wB = m.right - m.left;
+          const hB = m.bottom - m.top;
+
+          const vOverlap = Math.min(cur.bottom, m.bottom) - Math.max(cur.top, m.top);
+          const hOverlap = Math.min(cur.right, m.right) - Math.max(cur.left, m.left);
+          const sameHorizontalLine =
+            vOverlap > Math.min(hA, hB) * 0.45 &&
+            cur.left <= m.right + 6 &&
+            m.left <= cur.right + 6;
+          const sameVerticalCol =
+            hOverlap > Math.min(wA, wB) * 0.45 &&
+            cur.top <= m.bottom + 6 &&
+            m.top <= cur.bottom + 6;
+
+          if (sameHorizontalLine || sameVerticalCol) {
+            cur = {
+              left: Math.min(cur.left, m.left),
+              top: Math.min(cur.top, m.top),
+              right: Math.max(cur.right, m.right),
+              bottom: Math.max(cur.bottom, m.bottom),
+            };
+            merged.splice(i, 1);
+            combined = true;
+            break;
+          }
+        }
+      }
+      merged.push(cur);
+    }
+    return merged;
+  }
+
+  /**
+   * Highlights a UTF-16 range [blockStart, blockEnd) across one or more DOM Text nodes,
+   * merging adjacent same-line/column rects into a single seamless rounded highlight.
    */
   function drawHighlightAcrossSegments(segments, blockStart, blockEnd) {
     clearHighlight();
     if (!hoverHighlightEnabled || !highlightLayer || !segments || blockEnd <= blockStart) return;
 
-    const fill = currentTheme === "yodoku" ? "rgba(245, 164, 130, 0.22)" : "rgba(139, 32, 19, 0.13)";
-    const ring = currentTheme === "yodoku" ? "rgba(245, 164, 130, 0.45)" : "rgba(139, 32, 19, 0.28)";
+    const rawRects = [];
     const r = document.createRange();
-
     for (const seg of segments) {
       if (seg.end <= blockStart || seg.start >= blockEnd) continue;
       const localStart = Math.max(0, blockStart - seg.start);
@@ -116,18 +161,23 @@
         r.setStart(seg.node, localStart);
         r.setEnd(seg.node, localEnd);
         for (const rect of r.getClientRects()) {
-          if (rect.width <= 0 || rect.height <= 0) continue;
-          const div = document.createElement("div");
-          div.className = "hl-rect";
-          div.style.left = Math.round(rect.left - 2) + "px";
-          div.style.top = Math.round(rect.top - 1) + "px";
-          div.style.width = Math.round(rect.width + 4) + "px";
-          div.style.height = Math.round(rect.height + 2) + "px";
-          div.style.background = fill;
-          div.style.border = "1px solid " + ring;
-          highlightLayer.appendChild(div);
+          if (rect.width > 0 && rect.height > 0) rawRects.push(rect);
         }
       } catch {}
+    }
+
+    const fill = currentTheme === "yodoku" ? "rgba(245, 164, 130, 0.22)" : "rgba(139, 32, 19, 0.13)";
+    const ring = currentTheme === "yodoku" ? "rgba(245, 164, 130, 0.45)" : "rgba(139, 32, 19, 0.28)";
+    for (const rect of mergeLineRects(rawRects)) {
+      const div = document.createElement("div");
+      div.className = "hl-rect";
+      div.style.left = Math.round(rect.left - 2) + "px";
+      div.style.top = Math.round(rect.top - 1) + "px";
+      div.style.width = Math.round((rect.right - rect.left) + 4) + "px";
+      div.style.height = Math.round((rect.bottom - rect.top) + 2) + "px";
+      div.style.background = fill;
+      div.style.border = "1px solid " + ring;
+      highlightLayer.appendChild(div);
     }
   }
 
