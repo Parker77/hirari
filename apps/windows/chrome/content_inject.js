@@ -1,17 +1,26 @@
 (() => {
-  // Hirari (ひらり) injected immersion overlay — closed Shadow DOM, WCAG AAA, zero-DOM-mutation highlight.
+  // Hirari (ひらり) injected immersion overlay — closed Shadow DOM, WCAG AAA,
+  // cross-node sentence extraction (handles <ruby>/<rt> & inline tags like NHK Easy News),
+  // and zero-DOM-mutation multi-node highlight.
   if (window.__hirariInjected) return;
   Object.defineProperty(window, "__hirariInjected", { value: true, enumerable: false });
 
   const JP_RE = /[\u3040-\u30FF\u4E00-\u9FFF]/;
   const SENTENCE_STOP = /[。！？\n\r]/;
   const HIT_PAD_PX = 3;
+  const BLOCK_TAGS = new Set([
+    "ADDRESS", "ARTICLE", "ASIDE", "BLOCKQUOTE", "DD", "DETAILS", "DIALOG", "DIV", "DL", "DT",
+    "FIELDSET", "FIGCAPTION", "FIGURE", "FOOTER", "FORM", "H1", "H2", "H3", "H4", "H5", "H6",
+    "HEADER", "HGROUP", "HR", "LI", "MAIN", "NAV", "OL", "P", "PRE", "SECTION", "TABLE", "TD",
+    "TH", "TR", "UL", "BODY"
+  ]);
+  const SKIP_TAGS = new Set(["RT", "RP", "SCRIPT", "STYLE", "NOSCRIPT", "SVG", "TEXTAREA", "INPUT"]);
 
   let reqSeq = 1;
   let activeReqId = 0;
   let hoverTimer = null;
   let lastQueryKey = "";
-  let pendingHit = null; // { node, sentenceStart, rect }
+  let pendingHit = null; // { sentence, sentenceStartInBlock, segments, rect }
   let popupHost = null;
   let shadowRoot = null;
   let popupBox = null;
@@ -86,33 +95,40 @@
     if (highlightLayer) highlightLayer.textContent = "";
   }
 
-  function drawHighlight(node, utf16Start, utf16End) {
+  /**
+   * Highlights a UTF-16 range [blockStart, blockEnd) across one or more DOM Text nodes
+   * (e.g. `<ruby>盗<rt>ぬす</rt></ruby>まれた` highlights both `盗` and `まれた` cleanly!).
+   */
+  function drawHighlightAcrossSegments(segments, blockStart, blockEnd) {
     clearHighlight();
-    if (!hoverHighlightEnabled || !highlightLayer || !node) return;
-    const text = node.nodeValue || "";
-    const s = Math.max(0, Math.min(utf16Start, text.length));
-    const e = Math.max(s, Math.min(utf16End, text.length));
-    if (e <= s) return;
-    try {
-      const r = document.createRange();
-      r.setStart(node, s);
-      r.setEnd(node, e);
-      const rects = r.getClientRects();
-      const fill = currentTheme === "yodoku" ? "rgba(245, 164, 130, 0.22)" : "rgba(139, 32, 19, 0.13)";
-      const ring = currentTheme === "yodoku" ? "rgba(245, 164, 130, 0.45)" : "rgba(139, 32, 19, 0.28)";
-      for (const rect of rects) {
-        if (rect.width <= 0 || rect.height <= 0) continue;
-        const div = document.createElement("div");
-        div.className = "hl-rect";
-        div.style.left = Math.round(rect.left - 2) + "px";
-        div.style.top = Math.round(rect.top - 1) + "px";
-        div.style.width = Math.round(rect.width + 4) + "px";
-        div.style.height = Math.round(rect.height + 2) + "px";
-        div.style.background = fill;
-        div.style.border = "1px solid " + ring;
-        highlightLayer.appendChild(div);
-      }
-    } catch {}
+    if (!hoverHighlightEnabled || !highlightLayer || !segments || blockEnd <= blockStart) return;
+
+    const fill = currentTheme === "yodoku" ? "rgba(245, 164, 130, 0.22)" : "rgba(139, 32, 19, 0.13)";
+    const ring = currentTheme === "yodoku" ? "rgba(245, 164, 130, 0.45)" : "rgba(139, 32, 19, 0.28)";
+    const r = document.createRange();
+
+    for (const seg of segments) {
+      if (seg.end <= blockStart || seg.start >= blockEnd) continue;
+      const localStart = Math.max(0, blockStart - seg.start);
+      const localEnd = Math.min(seg.end - seg.start, blockEnd - seg.start);
+      if (localEnd <= localStart) continue;
+      try {
+        r.setStart(seg.node, localStart);
+        r.setEnd(seg.node, localEnd);
+        for (const rect of r.getClientRects()) {
+          if (rect.width <= 0 || rect.height <= 0) continue;
+          const div = document.createElement("div");
+          div.className = "hl-rect";
+          div.style.left = Math.round(rect.left - 2) + "px";
+          div.style.top = Math.round(rect.top - 1) + "px";
+          div.style.width = Math.round(rect.width + 4) + "px";
+          div.style.height = Math.round(rect.height + 2) + "px";
+          div.style.background = fill;
+          div.style.border = "1px solid " + ring;
+          highlightLayer.appendChild(div);
+        }
+      } catch {}
+    }
   }
 
   function hidePopup() {
@@ -133,6 +149,24 @@
     );
   }
 
+  function isInsideSkippedTag(node, stopAt) {
+    let cur = node.parentElement;
+    while (cur && cur !== stopAt) {
+      if (SKIP_TAGS.has(cur.tagName)) return true;
+      cur = cur.parentElement;
+    }
+    return false;
+  }
+
+  function findEnclosingBlock(node) {
+    let cur = node.parentElement;
+    while (cur && cur !== document.body && cur !== document.documentElement) {
+      if (BLOCK_TAGS.has(cur.tagName)) return cur;
+      cur = cur.parentElement;
+    }
+    return document.body || document.documentElement;
+  }
+
   function hitTestJapaneseChar(x, y) {
     let node = null;
     let offset = 0;
@@ -144,6 +178,9 @@
       if (range && range.startContainer) { node = range.startContainer; offset = range.startOffset; }
     }
     if (!node || node.nodeType !== Node.TEXT_NODE) return null;
+    // Never trigger lookups directly on <rt>/<rp> furigana annotations
+    if (isInsideSkippedTag(node, document.body)) return null;
+
     const text = node.nodeValue || "";
     if (!text.length) return null;
 
@@ -166,14 +203,55 @@
     return null;
   }
 
-  function extractSentenceAndOffset(text, offset) {
-    let start = offset;
-    while (start > 0 && offset - start < 100 && !SENTENCE_STOP.test(text[start - 1])) start--;
-    let end = offset + 1;
-    while (end < text.length && end - start < 200 && !SENTENCE_STOP.test(text[end])) end++;
-    const sentence = text.slice(start, end);
-    const charOffset = Array.from(text.slice(start, offset)).length;
-    return { sentence, charOffset, sentenceStart: start };
+  /**
+   * Walks the enclosing block element, concatenating all visible non-<rt>/<rp> text nodes
+   * so `<ruby>盗<rt>ぬす</rt></ruby>まれた` is seen as the intact sentence `...盗まれた...`!
+   */
+  function extractBlockSentence(hitNode, hitOffset) {
+    const block = findEnclosingBlock(hitNode);
+    const segments = [];
+    let fullText = "";
+    let globalOffset = -1;
+
+    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, {
+      acceptNode(n) {
+        if (!n.nodeValue) return NodeFilter.FILTER_REJECT;
+        if (isInsideSkippedTag(n, block)) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      }
+    });
+
+    let cur;
+    while ((cur = walker.nextNode())) {
+      const val = cur.nodeValue;
+      const start = fullText.length;
+      if (cur === hitNode) {
+        globalOffset = start + hitOffset;
+      }
+      fullText += val;
+      segments.push({ node: cur, start, end: fullText.length });
+    }
+
+    if (globalOffset < 0) {
+      const val = hitNode.nodeValue || "";
+      fullText = val;
+      globalOffset = hitOffset;
+      segments.length = 0;
+      segments.push({ node: hitNode, start: 0, end: val.length });
+    }
+
+    let start = globalOffset;
+    while (start > 0 && globalOffset - start < 120 && !SENTENCE_STOP.test(fullText[start - 1])) {
+      start--;
+    }
+    let end = globalOffset + 1;
+    while (end < fullText.length && end - start < 240 && !SENTENCE_STOP.test(fullText[end])) {
+      end++;
+    }
+
+    const sentence = fullText.slice(start, end);
+    const charOffset = Array.from(fullText.slice(start, globalOffset)).length;
+    return { sentence, charOffset, sentenceStartInBlock: start, segments };
   }
 
   function codePointIndexToUtf16(str, cpIdx) {
@@ -212,14 +290,19 @@
       if (!pinToPanel) hidePopup();
       return;
     }
-    const extracted = extractSentenceAndOffset(hit.node.nodeValue, hit.offset);
+    const extracted = extractBlockSentence(hit.node, hit.offset);
     const key = extracted.sentence + "@" + extracted.charOffset;
     if (!pinToPanel && key === lastQueryKey) return;
     lastQueryKey = key;
 
     const reqId = reqSeq++;
     activeReqId = reqId;
-    pendingHit = { node: hit.node, sentence: extracted.sentence, sentenceStart: extracted.sentenceStart, rect: hit.rect };
+    pendingHit = {
+      sentence: extracted.sentence,
+      sentenceStartInBlock: extracted.sentenceStartInBlock,
+      segments: extracted.segments,
+      rect: hit.rect
+    };
 
     window.chrome.webview.postMessage({
       type: "lookup",
@@ -328,10 +411,10 @@
     hint.textContent = "クリックで辞書パネルに固定 (例文・漢字・J-J)";
     box.appendChild(hint);
 
-    // Draw gentle rounded highlight around the exact matched word (zero DOM mutation!)
-    const u16Start = pendingHit.sentenceStart + codePointIndexToUtf16(pendingHit.sentence, data.match_char_start || 0);
-    const u16End = pendingHit.sentenceStart + codePointIndexToUtf16(pendingHit.sentence, data.match_char_end || 0);
-    drawHighlight(pendingHit.node, u16Start, u16End);
+    // Draw gentle rounded highlight across all DOM text nodes belonging to the matched word!
+    const u16Start = pendingHit.sentenceStartInBlock + codePointIndexToUtf16(pendingHit.sentence, data.match_char_start || 0);
+    const u16End = pendingHit.sentenceStartInBlock + codePointIndexToUtf16(pendingHit.sentence, data.match_char_end || 0);
+    drawHighlightAcrossSegments(pendingHit.segments, u16Start, u16End);
 
     positionPopup(box, pendingHit.rect);
   });

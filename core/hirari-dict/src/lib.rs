@@ -154,5 +154,30 @@ mod tests {
                 vresp.entries.iter().map(|e| &e.expression).collect::<Vec<_>>()
             );
         }
+
+        // Verify NHK News Easy example: 自転車が盗まれた。 -> every char of 盗まれた resolves to 盗む (ぬすまれた)
+        let nhk = "自転車が盗まれた。";
+        for offset in 4..8 {
+            let nresp = dict
+                .lookup_in_context(
+                    &tokenizer,
+                    &LookupRequest {
+                        sentence: nhk.to_string(),
+                        char_offset: offset,
+                        mode: DictLangMode::En,
+                        max_examples: 0,
+                        include_kanji: false,
+                    },
+                )
+                .expect("nhk lookup")
+                .expect("some nhk response");
+            assert_eq!(nresp.matched_surface, "盗まれた");
+            assert_eq!(nresp.in_context_reading, "ぬすまれた");
+            assert!(
+                nresp.entries.iter().any(|e| e.expression == "盗む"),
+                "Expected entry '盗む' at offset {offset}, got: {:?}",
+                nresp.entries.iter().map(|e| &e.expression).collect::<Vec<_>>()
+            );
+        }
     }
 }
