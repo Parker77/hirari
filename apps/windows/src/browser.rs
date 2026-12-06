@@ -208,7 +208,8 @@ impl BrowserApp {
             let _ = GetClientRect(self.hwnd, &mut rc);
         }
         let scale = self.dpi_scale();
-        let chrome_h = (CHROME_HEIGHT_DIP as f32 * scale).round() as i32;
+        let top_grip = if unsafe { IsZoomed(self.hwnd).as_bool() } { 0 } else { 3 };
+        let chrome_h = top_grip + (CHROME_HEIGHT_DIP as f32 * scale).round() as i32;
         let panel_w = if self.panel_open {
             (PANEL_WIDTH_DIP as f32 * scale).round() as i32
         } else {
@@ -217,7 +218,7 @@ impl BrowserApp {
 
         let chrome_rect = RECT {
             left: 0,
-            top: 0,
+            top: top_grip,
             right: rc.right,
             bottom: chrome_h.min(rc.bottom),
         };

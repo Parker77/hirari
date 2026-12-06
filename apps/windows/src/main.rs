@@ -17,14 +17,16 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{
-    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, GetSystemMetricsForDpi,
+    SetProcessDpiAwarenessContext,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow,
-    DispatchMessageW, GetMessageW, IDC_ARROW, IsZoomed, LoadCursorW, LoadIconW, MSG,
-    NCCALCSIZE_PARAMS, PostQuitMessage, RegisterClassW, SW_HIDE, SW_SHOW, SWP_FRAMECHANGED,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow,
-    TranslateMessage, WM_CLOSE, WM_DESTROY, WM_NCCALCSIZE, WM_SIZE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
+    DispatchMessageW, GetMessageW, GetWindowRect, HTTOP, HTTOPLEFT, HTTOPRIGHT, IDC_ARROW,
+    IsZoomed, LoadCursorW, LoadIconW, MSG, NCCALCSIZE_PARAMS, PostQuitMessage, RegisterClassW,
+    SM_CXFRAME, SM_CXPADDEDBORDER, SM_CYFRAME, SW_HIDE, SW_SHOW, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow, TranslateMessage, WM_CLOSE,
+    WM_DESTROY, WM_NCCALCSIZE, WM_NCHITTEST, WM_SIZE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
 };
 use windows_core::{PCWSTR, w};
 
@@ -43,10 +45,11 @@ unsafe extern "system" fn wndproc(
     lparam: LPARAM,
 ) -> LRESULT {
     match msg {
-        // Remove the standard Windows title bar while keeping crisp resize borders & Snap layouts.
+        // Remove the standard Windows title bar while keeping invisible Win11 left/right/bottom
+        // resize borders and Snap layouts intact.
         WM_NCCALCSIZE if wparam.0 != 0 => {
+            let params = unsafe { &mut *(lparam.0 as *mut NCCALCSIZE_PARAMS) };
             if unsafe { IsZoomed(hwnd).as_bool() } {
-                let params = unsafe { &mut *(lparam.0 as *mut NCCALCSIZE_PARAMS) };
                 let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
                 let mut mi = MONITORINFO {
                     cbSize: std::mem::size_of::<MONITORINFO>() as u32,
@@ -55,8 +58,37 @@ unsafe extern "system" fn wndproc(
                 if unsafe { GetMonitorInfoW(monitor, &mut mi).as_bool() } {
                     params.rgrc[0] = mi.rcWork;
                 }
+            } else {
+                let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96);
+                let pad = unsafe { GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi) };
+                let fx = unsafe { GetSystemMetricsForDpi(SM_CXFRAME, dpi) } + pad;
+                let fy = unsafe { GetSystemMetricsForDpi(SM_CYFRAME, dpi) } + pad;
+                params.rgrc[0].left += fx;
+                params.rgrc[0].right -= fx;
+                params.rgrc[0].bottom -= fy;
             }
             LRESULT(0)
+        }
+        WM_NCHITTEST => {
+            if !unsafe { IsZoomed(hwnd).as_bool() } {
+                let x = (lparam.0 & 0xFFFF) as i16 as i32;
+                let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+                let mut wr = windows::Win32::Foundation::RECT::default();
+                if unsafe { GetWindowRect(hwnd, &mut wr).is_ok() } {
+                    let top_grip = 5;
+                    let corner_grip = 12;
+                    if y >= wr.top && y < wr.top + top_grip {
+                        if x < wr.left + corner_grip {
+                            return LRESULT(HTTOPLEFT as isize);
+                        }
+                        if x >= wr.right - corner_grip {
+                            return LRESULT(HTTOPRIGHT as isize);
+                        }
+                        return LRESULT(HTTOP as isize);
+                    }
+                }
+            }
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }
         WM_SIZE => {
             APP_STATE.with(|slot| {
