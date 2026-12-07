@@ -4,8 +4,11 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Bundle
 import android.webkit.*
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -34,6 +37,12 @@ import org.hirari.browser.ui.SettingsScreen
 import java.io.ByteArrayInputStream
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        // Official AndroidX WebViewAssetLoader synthetic origin (never hits DNS/network).
+        private const val INTERNAL_HOST = "appassets.androidplatform.net"
+        private const val INTERNAL_ORIGIN = "https://$INTERNAL_HOST/"
+    }
+
     private lateinit var core: HirariCoreBridge
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -55,6 +64,9 @@ class MainActivity : ComponentActivity() {
             var currentUrl by remember { mutableStateOf("") }
             var omniboxText by remember { mutableStateOf("") }
             var webViewRef by remember { mutableStateOf<WebView?>(null) }
+            var lastLivePageHtml by remember { mutableStateOf<String?>(null) }
+            var importingData by remember { mutableStateOf(false) }
+            var dataReloadTick by remember { mutableIntStateOf(0) }
 
             var sheetOpen by remember { mutableStateOf(false) }
             var activeLookup by remember { mutableStateOf<LookupResult?>(null) }
@@ -62,6 +74,33 @@ class MainActivity : ComponentActivity() {
             var activeSearchEntries by remember { mutableStateOf<List<DictEntry>>(emptyList()) }
 
             val scope = rememberCoroutineScope()
+
+            val dataFilePicker = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenMultipleDocuments(),
+            ) { uris ->
+                if (uris.isEmpty()) return@rememberLauncherForActivityResult
+                scope.launch {
+                    importingData = true
+                    try {
+                        val imported = core.importDataFiles(applicationContext, uris)
+                        dataReloadTick++
+                        val msg = if (imported.isNotEmpty()) {
+                            "読み込み完了: ${imported.joinToString(", ")}"
+                        } else {
+                            "対応ファイル (.dic.zst / .db / .dat) が選択されませんでした"
+                        }
+                        Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+                    } catch (e: Exception) {
+                        Toast.makeText(this@MainActivity, "読み込みエラー: ${e.message}", Toast.LENGTH_LONG).show()
+                    } finally {
+                        importingData = false
+                    }
+                }
+            }
+
+            fun openDataPicker() {
+                dataFilePicker.launch(arrayOf("*/*"))
+            }
 
             fun themedStartHtml(): String =
                 if (darkTheme) startHtmlRaw.replace("data-theme=\"kinari\"", "data-theme=\"yodoku\"")
@@ -82,6 +121,7 @@ class MainActivity : ComponentActivity() {
                         "https://$trimmed"
                     }
                     readerMode = null
+                    lastLivePageHtml = null
                     currentUrl = url
                     webViewRef?.loadUrl(url)
                 } else {
@@ -94,46 +134,88 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            fun renderAndLoadReader(wv: WebView, rawHtml: String, mode: String) {
+                scope.launch {
+                    val rendered = core.renderReaderHtml(
+                        rawHtml = rawHtml,
+                        sourceUrl = currentUrl,
+                        vertical = mode == "vertical",
+                        darkTheme = darkTheme,
+                        fontSizePx = 19,
+                    )
+                    if (!rendered.isNullOrBlank()) {
+                        readerMode = mode
+                        wv.loadDataWithBaseURL(INTERNAL_ORIGIN, rendered, "text/html", "utf-8", null)
+                    } else {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "リーダーモードで本文を抽出できませんでした",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
+            }
+
             fun toggleReader(mode: String) {
                 val wv = webViewRef ?: return
                 if (readerMode == mode) {
                     readerMode = null
                     if (currentUrl.isEmpty()) {
-                        wv.loadDataWithBaseURL("about:blank", themedStartHtml(), "text/html", "utf-8", null)
+                        wv.loadDataWithBaseURL(INTERNAL_ORIGIN, themedStartHtml(), "text/html", "utf-8", null)
                     } else {
                         wv.loadUrl(currentUrl)
                     }
                     return
                 }
+                val cached = lastLivePageHtml
+                if (readerMode != null && !cached.isNullOrBlank()) {
+                    renderAndLoadReader(wv, cached, mode)
+                    return
+                }
                 wv.evaluateJavascript("document.documentElement.outerHTML") { rawJson ->
-                    scope.launch {
-                        // Unescape JS string returned by evaluateJavascript
-                        val rawHtml = org.json.JSONArray("[$rawJson]").optString(0)
-                        val rendered = core.renderReaderHtml(
-                            rawHtml = rawHtml,
-                            sourceUrl = currentUrl,
-                            vertical = mode == "vertical",
-                            darkTheme = darkTheme,
-                            fontSizePx = 19,
-                        )
-                        if (rendered != null) {
-                            readerMode = mode
-                            wv.loadDataWithBaseURL("about:blank", rendered, "text/html", "utf-8", null)
-                        }
+                    if (rawJson.isNullOrBlank() || rawJson == "null") {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "ページHTMLを取得できませんでした",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                        return@evaluateJavascript
                     }
+                    val rawHtml = try {
+                        org.json.JSONArray("[$rawJson]").optString(0)
+                    } catch (_: Exception) {
+                        ""
+                    }
+                    if (rawHtml.isBlank()) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "ページHTMLが空です",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                        return@evaluateJavascript
+                    }
+                    lastLivePageHtml = rawHtml
+                    renderAndLoadReader(wv, rawHtml, mode)
                 }
             }
 
             HirariTheme(darkTheme = darkTheme) {
+                // Re-read status whenever data files are imported
+                val hasDict = remember(dataReloadTick, showSettings, sheetOpen) { core.hasDictionary() }
+                val hasAdblock = remember(dataReloadTick, showSettings) { core.hasAdblock() }
+                val tokReady = remember(dataReloadTick, showSettings, sheetOpen) { core.isTokenizerReady() }
+
                 if (showSettings) {
                     SettingsScreen(
                         darkTheme = darkTheme,
                         defaultJsEnabled = defaultJs,
                         hoverHighlight = highlightEnabled,
-                        hasDictionary = core.hasDictionary(),
-                        hasAdblock = core.hasAdblock(),
-                        tokenizerReady = core.isTokenizerReady(),
+                        hasDictionary = hasDict,
+                        hasAdblock = hasAdblock,
+                        tokenizerReady = tokReady,
                         dataDirPath = core.dataDir.absolutePath,
+                        importingData = importingData,
+                        onImportDataPack = { openDataPicker() },
                         onDarkThemeChange = {
                             darkTheme = it
                             prefs.edit().putBoolean("dark_theme", it).apply()
@@ -192,11 +274,11 @@ class MainActivity : ComponentActivity() {
                                 }) {
                                     Text(if (jsEnabled) "JS:ON" else "JS:OFF")
                                 }
-                                TextButton(onClick = { toggleReader("vertical") }) {
-                                    Text(if (readerMode == "vertical") "縦✓" else "縦")
-                                }
                                 TextButton(onClick = { toggleReader("horizontal") }) {
                                     Text(if (readerMode == "horizontal") "横✓" else "横")
+                                }
+                                TextButton(onClick = { toggleReader("vertical") }) {
+                                    Text(if (readerMode == "vertical") "縦✓" else "縦")
                                 }
                                 IconButton(onClick = { sheetOpen = true }) {
                                     Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = "辞書")
@@ -216,9 +298,10 @@ class MainActivity : ComponentActivity() {
                                     isJsEnabled = { jsEnabled },
                                     getCurrentUrl = { currentUrl },
                                     onUrlChanged = { url ->
-                                        if (readerMode == null && url != "about:blank") {
+                                        if (readerMode == null && url != "about:blank" && !url.startsWith(INTERNAL_ORIGIN)) {
                                             currentUrl = url
                                             omniboxText = url
+                                            lastLivePageHtml = null
                                         }
                                     },
                                     onTapLookup = { sentence, offset ->
@@ -233,6 +316,10 @@ class MainActivity : ComponentActivity() {
                                                     "window.__hirariApplyHighlight && window.__hirariApplyHighlight(${result.matchCharStart}, ${result.matchCharEnd}, '$themeName', $highlightEnabled);",
                                                     null,
                                                 )
+                                            } else if (!core.hasDictionary() && !core.isTokenizerReady()) {
+                                                activeLookup = null
+                                                activeSearchQuery = null
+                                                sheetOpen = true
                                             }
                                         }
                                     },
@@ -246,6 +333,11 @@ class MainActivity : ComponentActivity() {
                             lookup = activeLookup,
                             searchQuery = activeSearchQuery,
                             searchEntries = activeSearchEntries,
+                            hasDataPack = hasDict || tokReady,
+                            onImportDataPack = {
+                                sheetOpen = false
+                                openDataPicker()
+                            },
                             onDismiss = {
                                 sheetOpen = false
                                 webViewRef?.evaluateJavascript("window.__hirariClearHighlight && window.__hirariClearHighlight();", null)
@@ -294,6 +386,9 @@ class MainActivity : ComponentActivity() {
                     view: WebView,
                     request: WebResourceRequest,
                 ): WebResourceResponse? {
+                    if (request.url.host.equals(INTERNAL_HOST, ignoreCase = true)) {
+                        return blockedResponse()
+                    }
                     val url = request.url.toString()
                     if (!url.startsWith("http://") && !url.startsWith("https://")) {
                         return super.shouldInterceptRequest(view, request)
@@ -316,13 +411,13 @@ class MainActivity : ComponentActivity() {
                 override fun onPageFinished(view: WebView, url: String) {
                     super.onPageFinished(view, url)
                     onUrlChanged(url)
-                    if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-                        view.evaluateJavascript(contentJs, null)
-                    }
+                    // Always inject on page finished (idempotent guard inside content_inject_mobile.js)
+                    // so local HTML pages (start page, Reader Mode) and live sites all get tap/long-press lookup.
+                    view.evaluateJavascript(contentJs, null)
                 }
             }
 
-            loadDataWithBaseURL("about:blank", initialHtml, "text/html", "utf-8", null)
+            loadDataWithBaseURL(INTERNAL_ORIGIN, initialHtml, "text/html", "utf-8", null)
         }
     }
 

@@ -25,6 +25,8 @@ fun DictionarySheet(
     lookup: LookupResult?,
     searchQuery: String?,
     searchEntries: List<DictEntry>,
+    hasDataPack: Boolean,
+    onImportDataPack: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     var mode by remember { mutableStateOf(DictMode.EN) }
@@ -192,6 +194,28 @@ fun DictionarySheet(
                     }
                     items(visible, key = { it.id }) { entry ->
                         EntryCard(entry)
+                    }
+                } else if (!hasDataPack) {
+                    item {
+                        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    "オフライン辞書・形態素解析データが未導入です",
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                Text(
+                                    "漢字の読み・辞書表示を使うには、PCで生成した unidic.dic.zst と hirari_dict.db（任意で hirari_filters.dat）を端末にコピーし、下のボタンから読み込んでください。",
+                                    fontSize = 13.sp,
+                                )
+                                Button(onClick = onImportDataPack) {
+                                    Text("データファイルを選択 / Import Data Pack")
+                                }
+                            }
+                        }
                     }
                 }
             }

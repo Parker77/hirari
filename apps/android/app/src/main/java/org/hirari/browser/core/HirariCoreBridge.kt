@@ -1,6 +1,8 @@
 package org.hirari.browser.core
 
 import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -52,7 +54,43 @@ data class LookupResult(
  */
 class HirariCoreBridge(context: Context) {
     val dataDir: File = File(context.filesDir, "data").apply { mkdirs() }
-    private val engine: HirariEngine = HirariEngine(dataDir.absolutePath)
+    @Volatile
+    private var engine: HirariEngine = HirariEngine(dataDir.absolutePath)
+
+    fun reloadEngine() {
+        engine = HirariEngine(dataDir.absolutePath)
+    }
+
+    suspend fun importDataFiles(context: Context, uris: List<Uri>): List<String> =
+        withContext(Dispatchers.IO) {
+            val imported = mutableListOf<String>()
+            val cr = context.contentResolver
+            for (uri in uris) {
+                var displayName: String? = null
+                cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) displayName = c.getString(0)
+                }
+                val name = displayName?.substringAfterLast('/') ?: continue
+                val targetName = when {
+                    name.endsWith(".dic.zst", ignoreCase = true) -> "unidic.dic.zst"
+                    name.endsWith(".db", ignoreCase = true) -> "hirari_dict.db"
+                    name.endsWith(".dat", ignoreCase = true) -> "hirari_filters.dat"
+                    else -> continue
+                }
+                val dst = File(dataDir, targetName)
+                val tmp = File(dataDir, "$targetName.tmp")
+                cr.openInputStream(uri)?.use { input ->
+                    tmp.outputStream().use { output -> input.copyTo(output) }
+                } ?: continue
+                if (dst.exists()) dst.delete()
+                tmp.renameTo(dst)
+                imported.add(targetName)
+            }
+            if (imported.isNotEmpty()) {
+                reloadEngine()
+            }
+            imported
+        }
 
     fun isTokenizerReady(): Boolean = engine.isTokenizerReady()
     fun hasDictionary(): Boolean = engine.hasDictionary()

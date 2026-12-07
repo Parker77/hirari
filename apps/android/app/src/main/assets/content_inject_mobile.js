@@ -5,7 +5,7 @@
 
   const JP_RE = /[\u3040-\u30FF\u4E00-\u9FFF]/;
   const SENTENCE_STOP = /[。！？\n\r]/;
-  const HIT_PAD_PX = 6;
+  const HIT_PAD_PX = 14;
   const BLOCK_TAGS = new Set([
     "ADDRESS", "ARTICLE", "ASIDE", "BLOCKQUOTE", "DD", "DETAILS", "DIALOG", "DIV", "DL", "DT",
     "FIELDSET", "FIGCAPTION", "FIGURE", "FOOTER", "FORM", "H1", "H2", "H3", "H4", "H5", "H6",
@@ -206,23 +206,36 @@
   };
   window.__hirariClearHighlight = clearHighlight;
 
+  function triggerLookupAt(clientX, clientY) {
+    const hit = hitTestJapaneseChar(clientX, clientY);
+    if (!hit) { clearHighlight(); return false; }
+    const ext = extractBlockSentence(hit.node, hit.offset);
+    if (!ext) return false;
+    lastSegments = ext.segments;
+    lastSentenceStart = ext.sentenceStartInBlock;
+    lastSentence = ext.sentence;
+    if (window.HirariAndroid && typeof window.HirariAndroid.onTapLookup === "function") {
+      window.HirariAndroid.onTapLookup(ext.sentence, ext.charOffset);
+      return true;
+    }
+    return false;
+  }
+
   document.addEventListener("click", (e) => {
     // Let normal links & buttons work untouched on tap!
     if (e.target && e.target.closest && e.target.closest("a[href], button, input, select, textarea")) {
       clearHighlight();
       return;
     }
-    const hit = hitTestJapaneseChar(e.clientX, e.clientY);
-    if (!hit) { clearHighlight(); return; }
-    const ext = extractBlockSentence(hit.node, hit.offset);
-    if (!ext) return;
-    lastSegments = ext.segments;
-    lastSentenceStart = ext.sentenceStartInBlock;
-    lastSentence = ext.sentence;
-    if (window.HirariAndroid && typeof window.HirariAndroid.onTapLookup === "function") {
-      window.HirariAndroid.onTapLookup(ext.sentence, ext.charOffset);
-    }
+    triggerLookupAt(e.clientX, e.clientY);
   }, { passive: true });
+
+  // Also support long-press on Japanese text (even inside links!)
+  document.addEventListener("contextmenu", (e) => {
+    if (triggerLookupAt(e.clientX, e.clientY)) {
+      e.preventDefault();
+    }
+  });
 
   document.addEventListener("scroll", clearHighlight, { passive: true, capture: true });
 })();

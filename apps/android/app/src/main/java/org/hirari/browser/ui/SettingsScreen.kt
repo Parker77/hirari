@@ -23,6 +23,8 @@ fun SettingsScreen(
     hasAdblock: Boolean,
     tokenizerReady: Boolean,
     dataDirPath: String,
+    importingData: Boolean,
+    onImportDataPack: () -> Unit,
     onDarkThemeChange: (Boolean) -> Unit,
     onDefaultJsChange: (Boolean) -> Unit,
     onHighlightChange: (Boolean) -> Unit,
@@ -71,6 +73,16 @@ fun SettingsScreen(
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Spacer(Modifier.height(6.dp))
+                    Button(
+                        onClick = onImportDataPack,
+                        enabled = !importingData,
+                    ) {
+                        Text(
+                            if (importingData) "読み込み中… / Importing…"
+                            else "データファイルを選択 / Import Data Pack"
+                        )
+                    }
                 }
             }
 

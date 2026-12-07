@@ -134,10 +134,11 @@ pub fn generate_css(opts: &ReaderOptions) -> String {
             }
             .tg-stage {
                 position: relative;
-                width: 100vw;
-                height: 100vh;
+                width: 100%;
+                height: 100%;
                 overflow-x: auto;
                 overflow-y: hidden;
+                -webkit-overflow-scrolling: touch;
                 writing-mode: vertical-rl;
                 -webkit-writing-mode: vertical-rl;
                 text-orientation: mixed;
@@ -162,26 +163,20 @@ pub fn generate_css(opts: &ReaderOptions) -> String {
             .tg-stage::-webkit-scrollbar-track { background: transparent; }
             .tg-stage::-webkit-scrollbar-thumb { background: var(--tg-rule); border-radius: 3px; }
             .tg-manuscript {
-                display: flex;
-                flex-direction: column;
+                display: block;
                 box-sizing: border-box;
                 height: 100%;
-                width: max-content;
-                min-width: 100%;
-                padding-inline: clamp(2.2rem, 6vh, 4.5rem);
-                padding-block: clamp(3rem, 7vw, 6.5rem);
+                padding-inline: clamp(1.2rem, 4vh, 4rem);
+                padding-block: clamp(1.4rem, 5vw, 5.5rem);
             }
-            .tg-manuscript > * { flex-shrink: 0; }
             .tg-article {
-                max-inline-size: min(36em, calc(100vh - 8rem));
+                max-inline-size: min(36em, calc(100vh - 3rem));
                 margin-inline: auto;
             }
             .tg-title-block {
-                display: flex;
-                flex-direction: column;
-                justify-content: flex-start;
-                padding-block-end: 2.5em;
-                margin-block-end: 2.2em;
+                display: block;
+                padding-block-end: 1.8em;
+                margin-block-end: 1.8em;
                 border-block-end: 1px solid var(--tg-rule);
             }
             h1.hirari-title {
@@ -298,6 +293,8 @@ pub const VERTICAL_SCROLL_JS: &str = r#"
   const stageEl = document.getElementById("hirariStage");
   if (!stageEl) return;
 
+  // Ensure vertical-rl starts at the beginning (rightmost edge) on mobile & desktop WebView
+  stageEl.scrollLeft = 0;
   let targetScrollLeft = stageEl.scrollLeft;
   let rafId = null;
   let isAnimating = false;
