@@ -13,8 +13,7 @@ use webkit6::{
     UserScriptInjectionTime, UserStyleLevel, UserStyleSheet, WebView,
 };
 
-use hirari_dict::LookupMode;
-use hirari_nlp::lookup_in_context;
+use hirari_dict::{DictLangMode, LookupRequest};
 use hirari_reader::{ReaderOptions, WritingMode, extract_article, render_reader_html};
 
 use crate::engine::{HirariCore, cache_dir, data_dir, profile_dir};
@@ -344,7 +343,7 @@ impl BrowserApp {
             .user_content_manager(&ucm)
             .build();
 
-        if let Some(ws) = wv.settings() {
+        if let Some(ws) = WebViewExt::settings(&wv) {
             ws.set_enable_javascript(true);
             ws.set_enable_javascript_markup(js_enabled);
             ws.set_enable_developer_extras(false);
@@ -366,7 +365,7 @@ impl BrowserApp {
                     && let Some(adblock) = &core_policy.adblock
                 {
                     let source = view.uri().map(|u| u.to_string()).unwrap_or_default();
-                    if adblock.should_block(url_str, &source, "document") {
+                    if adblock.check_request(url_str, &source, "document") {
                         decision.ignore();
                         return true;
                     }
@@ -535,9 +534,16 @@ impl BrowserApp {
                 let (Some(tok), Some(dict)) = (app.core.tokenizer(), app.core.dict.as_ref()) else {
                     return;
                 };
-                if let Some(res) =
-                    lookup_in_context(tok, dict, &sentence, char_offset, LookupMode::Both, 3, true)
-                {
+                if let Ok(Some(res)) = dict.lookup_in_context(
+                    tok,
+                    &LookupRequest {
+                        sentence,
+                        char_offset,
+                        mode: DictLangMode::Both,
+                        max_examples: 3,
+                        include_kanji: true,
+                    },
+                ) {
                     let payload = serde_json::json!({
                         "type": "lookup_result",
                         "reqId": req_id,
@@ -628,7 +634,7 @@ impl BrowserApp {
                     app.panel_open = true;
                     app.panel_view.set_visible(true);
                     if let Some(dict) = app.core.dict.as_ref()
-                        && let Ok(entries) = dict.lookup_term(&input, LookupMode::Both)
+                        && let Ok(entries) = dict.search(&input, DictLangMode::Both, 50)
                     {
                         post_json(
                             &app.panel_view,
@@ -662,7 +668,7 @@ impl BrowserApp {
                 let active_id = app.active_tab_id;
                 if let Some(tab) = app.tabs.iter_mut().find(|t| t.id == active_id) {
                     tab.js_enabled = enabled;
-                    if let Some(ws) = tab.webview.settings() {
+                    if let Some(ws) = WebViewExt::settings(&tab.webview) {
                         ws.set_enable_javascript_markup(enabled);
                     }
                     tab.webview.reload();
@@ -687,7 +693,7 @@ impl BrowserApp {
             ChromeMessage::DictSearch { query } => {
                 let app = app_rc.borrow();
                 if let Some(dict) = app.core.dict.as_ref()
-                    && let Ok(entries) = dict.lookup_term(&query, LookupMode::Both)
+                    && let Ok(entries) = dict.search(&query, DictLangMode::Both, 50)
                 {
                     post_json(
                         &app.panel_view,
