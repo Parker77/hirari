@@ -271,6 +271,24 @@ button:focus-visible, input:focus-visible {
   let state = { tabs: [], activeId: 0, jsEnabled: true, panelOpen: false, readerMode: null, theme: "kinari" };
   let draggedTabId = null;
 
+  // Decode percent-encoded non-ASCII UTF-8 (e.g. Japanese) for readable URL display,
+  // while keeping ASCII reserved/control escapes (%2F, %3F, %20, etc.) intact.
+  function formatDisplayUrl(raw) {
+    if (!raw || raw === "about:blank") return "";
+    return raw.replace(/(?:%[89A-Fa-f][0-9A-Fa-f])+/g, (seq) => {
+      try {
+        const decoded = decodeURIComponent(seq);
+        for (const ch of decoded) {
+          const cp = ch.codePointAt(0);
+          if (cp < 0x80 || (cp >= 0x80 && cp <= 0x9F)) return seq;
+        }
+        return decoded;
+      } catch {
+        return seq;
+      }
+    });
+  }
+
   function render() {
     document.documentElement.setAttribute("data-theme", state.theme || "kinari");
     tabsEl.textContent = "";
@@ -286,7 +304,7 @@ button:focus-visible, input:focus-visible {
 
       const title = document.createElement("span");
       title.className = "tab-title";
-      title.textContent = t.title || t.url || "ひらり";
+      title.textContent = t.title || formatDisplayUrl(t.url) || "ひらり";
 
       const close = document.createElement("button");
       close.className = "tab-close";
@@ -340,7 +358,7 @@ button:focus-visible, input:focus-visible {
 
     const active = state.tabs.find((t) => t.id === state.activeId);
     if (active && document.activeElement !== omnibox) {
-      omnibox.value = active.url === "about:blank" ? "" : (active.url || "");
+      omnibox.value = formatDisplayUrl(active.url);
     }
 
     btnJs.textContent = state.jsEnabled ? "JS: ON" : "JS: OFF";

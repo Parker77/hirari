@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.webkit.*
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -41,6 +42,32 @@ class MainActivity : ComponentActivity() {
         // Official AndroidX WebViewAssetLoader synthetic origin (never hits DNS/network).
         private const val INTERNAL_HOST = "appassets.androidplatform.net"
         private const val INTERNAL_ORIGIN = "https://$INTERNAL_HOST/"
+
+        private val NON_ASCII_PCT_REGEX = Regex("(?:%[89A-Fa-f][0-9A-Fa-f])+")
+
+        /**
+         * Decode percent-encoded non-ASCII UTF-8 sequences (e.g., Japanese paths/queries)
+         * for readable omnibox display while preserving ASCII reserved/control escapes.
+         */
+        fun formatDisplayUrl(raw: String): String {
+            if (raw.isEmpty() || raw == "about:blank" || raw.startsWith(INTERNAL_ORIGIN)) return ""
+            return NON_ASCII_PCT_REGEX.replace(raw) { match ->
+                val seq = match.value
+                try {
+                    val bytes = ByteArray(seq.length / 3) { i ->
+                        seq.substring(i * 3 + 1, i * 3 + 3).toInt(16).toByte()
+                    }
+                    val decoded = String(bytes, Charsets.UTF_8)
+                    if (decoded.any { it == '\uFFFD' || it.code < 0x80 || it.code in 0x80..0x9F }) {
+                        seq
+                    } else {
+                        decoded
+                    }
+                } catch (_: Exception) {
+                    seq
+                }
+            }
+        }
     }
 
     private lateinit var core: HirariCoreBridge
@@ -63,6 +90,7 @@ class MainActivity : ComponentActivity() {
 
             var currentUrl by remember { mutableStateOf("") }
             var omniboxText by remember { mutableStateOf("") }
+            var canGoBack by remember { mutableStateOf(false) }
             var webViewRef by remember { mutableStateOf<WebView?>(null) }
             var lastLivePageHtml by remember { mutableStateOf<String?>(null) }
             var importingData by remember { mutableStateOf(false) }
@@ -200,6 +228,51 @@ class MainActivity : ComponentActivity() {
             }
 
             HirariTheme(darkTheme = darkTheme) {
+                // System Back button / gesture acts as browser back instead of exiting the app
+                // (only exits when already on the start page with no back history).
+                BackHandler(
+                    enabled = showSettings || sheetOpen || readerMode != null || canGoBack || currentUrl.isNotEmpty(),
+                ) {
+                    when {
+                        showSettings -> showSettings = false
+                        sheetOpen -> {
+                            sheetOpen = false
+                            webViewRef?.evaluateJavascript(
+                                "window.__hirariClearHighlight && window.__hirariClearHighlight();",
+                                null,
+                            )
+                        }
+                        readerMode != null -> {
+                            readerMode = null
+                            if (currentUrl.isEmpty()) {
+                                webViewRef?.loadDataWithBaseURL(
+                                    INTERNAL_ORIGIN,
+                                    themedStartHtml(),
+                                    "text/html",
+                                    "utf-8",
+                                    null,
+                                )
+                            } else {
+                                webViewRef?.loadUrl(currentUrl)
+                            }
+                        }
+                        webViewRef?.canGoBack() == true -> webViewRef?.goBack()
+                        else -> {
+                            currentUrl = ""
+                            omniboxText = ""
+                            lastLivePageHtml = null
+                            canGoBack = false
+                            webViewRef?.loadDataWithBaseURL(
+                                INTERNAL_ORIGIN,
+                                themedStartHtml(),
+                                "text/html",
+                                "utf-8",
+                                null,
+                            )
+                        }
+                    }
+                }
+
                 // Re-read status whenever data files are imported
                 val hasDict = remember(dataReloadTick, showSettings, sheetOpen) { core.hasDictionary() }
                 val hasAdblock = remember(dataReloadTick, showSettings) { core.hasAdblock() }
@@ -297,10 +370,15 @@ class MainActivity : ComponentActivity() {
                                     initialHtml = themedStartHtml(),
                                     isJsEnabled = { jsEnabled },
                                     getCurrentUrl = { currentUrl },
-                                    onUrlChanged = { url ->
+                                    onUrlChanged = { url, backAvailable ->
+                                        canGoBack = backAvailable
                                         if (readerMode == null && url != "about:blank" && !url.startsWith(INTERNAL_ORIGIN)) {
                                             currentUrl = url
-                                            omniboxText = url
+                                            omniboxText = formatDisplayUrl(url)
+                                            lastLivePageHtml = null
+                                        } else if (readerMode == null && url.startsWith(INTERNAL_ORIGIN)) {
+                                            currentUrl = ""
+                                            omniboxText = ""
                                             lastLivePageHtml = null
                                         }
                                     },
@@ -356,7 +434,7 @@ class MainActivity : ComponentActivity() {
         initialHtml: String,
         isJsEnabled: () -> Boolean,
         getCurrentUrl: () -> String,
-        onUrlChanged: (String) -> Unit,
+        onUrlChanged: (String, Boolean) -> Unit,
         onTapLookup: (String, Int) -> Unit,
     ): WebView {
         return WebView(context).apply {
@@ -408,9 +486,16 @@ class MainActivity : ComponentActivity() {
                     return super.shouldInterceptRequest(view, request)
                 }
 
+                override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                    super.doUpdateVisitedHistory(view, url, isReload)
+                    if (url != null) {
+                        onUrlChanged(url, view.canGoBack())
+                    }
+                }
+
                 override fun onPageFinished(view: WebView, url: String) {
                     super.onPageFinished(view, url)
-                    onUrlChanged(url)
+                    onUrlChanged(url, view.canGoBack())
                     // Always inject on page finished (idempotent guard inside content_inject_mobile.js)
                     // so local HTML pages (start page, Reader Mode) and live sites all get tap/long-press lookup.
                     view.evaluateJavascript(contentJs, null)
