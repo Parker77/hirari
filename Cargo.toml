@@ -5,10 +5,8 @@ members = [
     "core/hirari-dict",
     "core/hirari-adblock",
     "core/hirari-reader",
-    "apps/windows",
-]
-exclude = [
     "core/hirari-uniffi",
+    "apps/windows",
 ]
 
 [workspace.package]
@@ -24,7 +22,7 @@ vibrato = "0.5.3"
 zstd = "0.13"
 rusqlite = { version = "0.32", features = ["bundled"] }
 zip = { version = "2.2", default-features = false, features = ["deflate"] }
-adblock = "0.13.6"
+adblock = { version = "0.13.6", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
 scraper = "0.22"
 url = "2.5"
 webview2-com = "0.39"

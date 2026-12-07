@@ -1,0 +1,19 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="64dp"
+    android:height="64dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+    <!-- Showa Editorial Hanko Seal Frame -->
+    <path
+        android:fillColor="#FBF9F4"
+        android:pathData="M12,4 L52,4 A8,8 0 0,1 60,12 L60,52 A8,8 0 0,1 52,60 L12,60 A8,8 0 0,1 4,52 L4,12 A8,8 0 0,1 12,4 Z"
+        android:strokeWidth="3"
+        android:strokeColor="#8B2013" />
+    <!-- Stylized fluttering calligraphic 'ひ' -->
+    <path
+        android:pathData="M16,23.5 C21,20.5 25.5,19.5 28.5,18.5 C23.5,28.5 20,38.5 24.5,44.5 C29,50.2 38.5,47.5 42,38.5 C44.8,31.2 43.2,22.8 41.2,18.2 C44.5,22.2 47.8,25.2 50.8,26.8"
+        android:strokeWidth="4.2"
+        android:strokeColor="#8B2013"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

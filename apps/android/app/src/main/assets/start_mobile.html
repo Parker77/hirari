@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="ja" data-theme="kinari">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ひらり—Hirari</title>
+<style>
+:root, [data-theme="kinari"] {
+  --bg: #F4EFE6; --elevated: #FBF9F4; --ink: #1A1714; --muted: #453F38;
+  --accent: #8B2013; --rule: rgba(26, 23, 20, 0.20); --border: rgba(26, 23, 20, 0.42);
+}
+[data-theme="yodoku"] {
+  --bg: #16181C; --elevated: #22262E; --ink: #EFECE6; --muted: #B8B2A6;
+  --accent: #F5A482; --rule: rgba(239, 236, 230, 0.20); --border: rgba(239, 236, 230, 0.42);
+}
+* { box-sizing: border-box; }
+body {
+  font-family: "Noto Serif CJK JP", "Noto Serif JP", serif;
+  background: var(--bg); color: var(--ink);
+  margin: 0; padding: 1.5rem 1.1rem 3rem; line-height: 1.95; line-break: strict;
+}
+h1 { font-size: 1.65rem; margin: 0 0 0.2rem; }
+.sub { color: var(--muted); font-size: 0.85rem; margin-bottom: 1.4rem; font-family: sans-serif; }
+.sample {
+  background: var(--elevated); border: 1px solid var(--rule); border-radius: 6px;
+  padding: 1rem 1.15rem; margin-bottom: 1.4rem; font-size: 1.1rem;
+}
+.sample p { margin: 0 0 0.8em; }
+.sample p:last-child { margin-bottom: 0; }
+.links { display: flex; flex-direction: column; gap: 8px; margin-bottom: 1.8rem; font-family: sans-serif; }
+.links a {
+  display: block; padding: 10px 14px; border: 1px solid var(--border); border-radius: 5px;
+  background: var(--elevated); color: var(--accent); text-decoration: none; font-weight: 600;
+}
+.disclaimer {
+  font-family: sans-serif; font-size: 0.78rem; color: var(--muted);
+  border-top: 1px solid var(--rule); padding-top: 0.8rem; line-height: 1.55;
+}
+</style>
+</head>
+<body>
+<h1>ひらり <span style="font-weight:400;font-size:1rem;color:var(--muted);">Hirari</span></h1>
+<div class="sub">単語をタップして文脈の読みと意味をオフライン表示</div>
+<div class="sample">
+  <p>今日はいい天気ですね。曲がり角の向こうに小さな本屋があります。</p>
+  <p>昨日の晩ご飯は食べさせられなかったけれど、自転車が<ruby>盗<rt>ぬす</rt></ruby>まれたニュースも読みました。</p>
+</div>
+<div class="links">
+  <a href="https://ja.wikipedia.org/wiki/%E6%97%A5%E6%9C%AC%E8%AA%9E">Wikipedia 日本語</a>
+  <a href="https://www.aozora.gr.jp/">青空文庫 (Aozora Bunko)</a>
+  <a href="https://www3.nhk.or.jp/news/easy/">NHK NEWS WEB EASY</a>
+</div>
+<div class="disclaimer">
+  免責事項 / Disclaimer: Hirari (ひらり) は独立したオープンソースブラウザであり、上記リンク先の外部サイトとは一切関係・提携していません。
+</div>
+</body>
+</html>

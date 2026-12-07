@@ -1,0 +1,3 @@
+-keep class uniffi.hirari_uniffi.** { *; }
+-keep class com.sun.jna.** { *; }
+-keep class * implements com.sun.jna.** { *; }
