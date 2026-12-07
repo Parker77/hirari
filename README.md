@@ -5,7 +5,7 @@
   <p>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-8B2013.svg" alt="License: AGPL-3.0-only" /></a>
     <img src="https://img.shields.io/badge/rust-2024%20edition-1A1714.svg" alt="Rust 2024" />
-    <img src="https://img.shields.io/badge/platform-Windows%2010%2F11-1A1714.svg" alt="Platform: Windows" />
+    <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Android-1A1714.svg" alt="Platform: Windows | Android" />
     <img src="https://img.shields.io/badge/telemetry-zero%20dial--home-453F38.svg" alt="Zero Telemetry" />
   </p>
 </div>
@@ -16,7 +16,7 @@
 
 *Hirari* (**ひらり**) is the Japanese onomatopoeia for something light fluttering or gliding effortlessly—like turning a page or skimming across text.
 
-Modern web browsers are heavy, noisy, and require fragile extension stacks to study Japanese. **Hirari** is a clean-slate, single-binary (~6.7 MB) desktop browser engineered from the ground up for distraction-free Japanese reading:
+Modern web browsers are heavy, noisy, and require fragile extension stacks to study Japanese. **Hirari** is a clean-slate, lightweight (~6.2 MB on Windows) browser engineered from the ground up for distraction-free Japanese reading:
 
 - **Zero Bloat, Fast Startup**: Pure Rust + Win32 + Windows' built-in Edge WebView2 Runtime (no 150 MB+ Electron/Chromium bundle, no frontend frameworks or `node_modules`). The browser window opens immediately while UniDic initializes asynchronously in the background.
 - **100% Local Linguistic Core**: Morphological analysis, J-E & J-J dictionaries, kanji breakdowns, and example sentences all run locally on your machine with no external dictionary APIs.
@@ -68,7 +68,7 @@ Once you can sound out kana (even slowly!), open Hirari, visit [NHK NEWS WEB EAS
 
 ## Architecture & Workspace Layout
 
-Hirari separates its **100% platform-independent Rust core** from the thin native OS shell so the exact same NLP, dictionary, adblock, and reader engines can be shared with the planned native Android Kotlin app via **UniFFI**:
+Hirari separates its **100% platform-independent Rust core** from the thin native OS shells so the exact same NLP, dictionary, adblock, and reader engines power both the Windows desktop browser and the native Android Kotlin app via **UniFFI**:
 
 ```text
 hirari/
@@ -79,16 +79,20 @@ hirari/
 │   ├── hirari-nlp/             # Vibrato + UniDic-CWJ 3.1.1, kana/ruby aligner, deinflector
 │   ├── hirari-dict/            # Read-only SQLite FTS5 dictionary engine & Yomitan .zip importer
 │   ├── hirari-adblock/         # adblock-rust wrapper & filter compiler
-│   └── hirari-reader/          # Boilerplate stripper + horizontal/vertical JP typography engine
+│   ├── hirari-reader/          # Boilerplate stripper + horizontal/vertical JP typography engine
+│   └── hirari-uniffi/          # UniFFI Rust-to-Kotlin FFI bridge & bindgen binary
 ├── apps/
-│   └── windows/                # Windows MVP (Pure Rust + Win32 + webview2-com, no framework)
-│       ├── src/                # Win32 frameless window, multi-tab WebView2 host, hardened IPC
-│       ├── chrome/             # Minimal vanilla HTML/CSS/JS chrome, panel, settings, content_inject.js
-│       └── assets/             # Original Hirari SVG logo
-└── scripts/                    # Reproducible stdlib-only Python 3.10+ offline data builders
-    ├── build_unidic.py         # Downloads precompiled UniDic-CWJ 3.1.1 -> unidic.dic.zst
-    ├── build_dictionaries.py   # Compiles JMdict, KANJIDIC2, Ja-Wiktionary, Tatoeba -> hirari_dict.db
-    └── build_filters.py        # Compiles EasyList, EasyPrivacy, AdGuard JP -> hirari_filters.dat
+│   ├── windows/                # Windows MVP (Pure Rust + Win32 + webview2-com, no framework)
+│   │   ├── src/                # Win32 frameless window, multi-tab WebView2 host, hardened IPC
+│   │   ├── chrome/             # Minimal vanilla HTML/CSS/JS chrome, panel, settings, content_inject.js
+│   │   └── assets/             # Original Hirari SVG logo & multi-res hirari.ico
+│   └── android/                # Native Android Kotlin + Jetpack Compose + System WebView app
+└── scripts/                    # Reproducible pure-Go helper CLI (go run -C scripts . <cmd>)
+    ├── unidic.go               # Downloads precompiled UniDic-CWJ 3.1.1 -> unidic.dic.zst
+    ├── dictionaries.go         # Compiles JMdict, KANJIDIC2, Ja-Wiktionary, Tatoeba -> hirari_dict.db
+    ├── filters.go              # Compiles EasyList, EasyPrivacy, AdGuard JP -> hirari_filters.dat
+    ├── icon.go                 # Generates multi-resolution apps/windows/assets/hirari.ico
+    └── android_rust.go         # Builds Android libhirari_uniffi.so & Kotlin UniFFI bindings
 ```
 
 > **Repository Hygiene**: Large compiled data files (`.dic.zst`, `.db`, `.dat`) are never committed to Git. They are generated reproducibly by `scripts/` into `%LOCALAPPDATA%\Hirari\data\` (or `./data/` for portable builds).
@@ -100,13 +104,13 @@ hirari/
 ### Prerequisites
 - **Windows 10 / 11** (Microsoft Edge WebView2 Runtime is pre-installed on modern Windows)
 - **Rust** (`stable-x86_64-pc-windows-msvc` toolchain + Visual Studio C++ Build Tools)
-- **Python 3.10+** (standard library only—no `pip` packages needed—used solely to build the offline data pack)
+- **Go 1.24+** (pure Go, no CGO—used to run the offline data pack and build helper scripts)
 
 ### 1. Build the Offline Data Pack
 ```powershell
-python scripts\build_unidic.py
-python scripts\build_dictionaries.py
-python scripts\build_filters.py
+go run -C scripts . unidic
+go run -C scripts . dictionaries
+go run -C scripts . filters
 ```
 This populates `%LOCALAPPDATA%\Hirari\data\` with `unidic.dic.zst`, `hirari_dict.db`, and `hirari_filters.dat`.
 
@@ -123,11 +127,38 @@ Launch the browser:
 
 ---
 
+## Building from Source (Android)
+
+### Prerequisites
+- **Android SDK & Android NDK** (via Android Studio or `sdkmanager`)
+- **JDK 17+**
+- **Rust Android targets & `cargo-ndk`**:
+  ```powershell
+  rustup target add aarch64-linux-android x86_64-linux-android
+  cargo install cargo-ndk
+  ```
+- **Go 1.24+** (for the helper CLI)
+
+### 1. Cross-Compile the Rust Core & Generate Kotlin Bindings
+```powershell
+go run -C scripts . android-rust
+```
+This builds `libhirari_uniffi.so` into `apps/android/app/src/main/jniLibs/` and generates the Kotlin UniFFI bindings in `apps/android/app/src/main/java/uniffi/hirari_uniffi/`. (To regenerate Kotlin bindings without the Android NDK, pass `--bindings-only`.)
+
+### 2. Build the Android APK
+```powershell
+cd apps\android
+.\gradlew.bat assembleDebug
+```
+This outputs `apps\android\app\build\outputs\apk\debug\app-debug.apk`. Copy the offline data pack (`unidic.dic.zst`, `hirari_dict.db`, `hirari_filters.dat`) into the app's files directory (`files/data/`).
+
+---
+
 ## Roadmap
 
-- **Windows MVP** *(current)*: Multi-tab frameless WebView2 browser, local UniDic + JMdict/KANJIDIC2/Ja-Wiktionary/Tatoeba engine, horizontal & vertical Reader Mode, `adblock-rust` + JS toggle, Showa AAA Light/Dark themes.
-- **Immersion Power Features**: In-app Yomitan `.zip` dictionary import UI, page-wide on-demand furigana toggle, local vocabulary familiarity highlighting (known/learning/new), pitch accent visual graphs, optional local CSV / AnkiConnect export.
-- **Native Android Kotlin App (`apps/android/`)**: Jetpack Compose browser chrome + Android System WebView (`shouldInterceptRequest` + `@JavascriptInterface`) sharing 100% of `core/` via `cargo-ndk` + Mozilla **UniFFI**, with mobile tap-to-lookup bottom sheets and paginated vertical reading.
+- **Windows Desktop (`apps/windows/`)** *(implemented)*: Multi-tab frameless WebView2 browser, local UniDic + JMdict/KANJIDIC2/Ja-Wiktionary/Tatoeba engine, horizontal & vertical Reader Mode, `adblock-rust` + JS toggle, Showa AAA Light/Dark themes.
+- **Android Edition (`apps/android/` + `core/hirari-uniffi/`)** *(implemented & APK building; pending on-device testing)*: Native Jetpack Compose browser chrome + Android System WebView (`shouldInterceptRequest` + `@JavascriptInterface`) sharing 100% of `core/` via `cargo-ndk` + Mozilla **UniFFI**, with tap-to-lookup bottom sheets and Showa Light/Dark themes.
+- **Immersion Power Features**: In-app Yomitan `.zip` dictionary import UI, page-wide on-demand furigana toggle, local vocabulary familiarity highlighting (known/learning/new), pitch accent visual graphs, optional local CSV / AnkiConnect export, and an in-app Android data-pack importer.
 
 ---
 
@@ -154,8 +185,10 @@ Hirari is licensed under the **GNU Affero General Public License v3.0 (`AGPL-3.0
   - Noto Sans JP & Noto Serif JP (Google)—**SIL OFL 1.1**.
   - Shippori Mincho—**SIL OFL 1.1**.
 
-### Core Rust Libraries
+### Core Rust Libraries & Build Helpers
 - `vibrato`—MIT / Apache-2.0
 - `adblock` (`adblock-rust`, Brave Software)—MPL-2.0
 - `windows` / `windows-core` / `webview2-com`—MIT / Apache-2.0
 - `rusqlite` / SQLite—MIT / Public Domain
+- `uniffi`—MPL-2.0
+- `modernc.org/sqlite` & `github.com/ulikunitz/xz` (Go build helpers)—BSD-3-Clause

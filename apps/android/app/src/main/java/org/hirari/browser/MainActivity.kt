@@ -12,7 +12,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
@@ -199,7 +199,7 @@ class MainActivity : ComponentActivity() {
                                     Text(if (readerMode == "horizontal") "横✓" else "横")
                                 }
                                 IconButton(onClick = { sheetOpen = true }) {
-                                    Icon(Icons.Default.MenuBook, contentDescription = "辞書")
+                                    Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = "辞書")
                                 }
                             }
                         }

@@ -35,11 +35,6 @@
 /apps/android/local.properties
 /apps/android/app/src/main/jniLibs/
 
-# Python caches (scripts/)
-__pycache__/
-*.py[cod]
-.venv/
-
 # OS / Editor files
 .DS_Store
 Thumbs.db
