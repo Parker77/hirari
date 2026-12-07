@@ -26,7 +26,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     IsZoomed, LoadCursorW, LoadIconW, MSG, NCCALCSIZE_PARAMS, PostQuitMessage, RegisterClassW,
     SM_CXFRAME, SM_CXPADDEDBORDER, SM_CYFRAME, SW_HIDE, SW_SHOW, SWP_FRAMECHANGED, SWP_NOACTIVATE,
     SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow, TranslateMessage, WM_CLOSE,
-    WM_DESTROY, WM_NCCALCSIZE, WM_NCHITTEST, WM_SIZE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
+    WM_DESTROY, WM_DPICHANGED, WM_NCCALCSIZE, WM_NCHITTEST, WM_SIZE, WNDCLASSW,
+    WS_OVERLAPPEDWINDOW,
 };
 use windows_core::{PCWSTR, w};
 
@@ -89,6 +90,26 @@ unsafe extern "system" fn wndproc(
                 }
             }
             unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
+        WM_DPICHANGED => {
+            let suggested = unsafe { &*(lparam.0 as *const windows::Win32::Foundation::RECT) };
+            unsafe {
+                let _ = SetWindowPos(
+                    hwnd,
+                    None,
+                    suggested.left,
+                    suggested.top,
+                    suggested.right - suggested.left,
+                    suggested.bottom - suggested.top,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+            }
+            APP_STATE.with(|slot| {
+                if let Some(app) = slot.borrow().as_ref() {
+                    app.borrow().layout_all();
+                }
+            });
+            LRESULT(0)
         }
         WM_SIZE => {
             APP_STATE.with(|slot| {

@@ -9,10 +9,11 @@ use std::collections::HashSet;
 use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use vibrato::tokenizer::worker::Worker;
 use vibrato::{Dictionary, Tokenizer};
 
 pub use deinflect::DeinflectionCandidate;
@@ -55,9 +56,32 @@ pub struct AnalyzedSpan {
     pub candidates: Vec<LookupCandidate>,
 }
 
+/// Owns a heap-pinned `Tokenizer` alongside a reusable `Worker` so lattice buffers are never
+/// reallocated on every hover/click lookup.
+struct TokenizerInner {
+    worker: Mutex<Option<Worker<'static>>>,
+    tokenizer_ptr: *mut Tokenizer,
+}
+
+// SAFETY: `Tokenizer` is immutable after construction (`Send + Sync`), and `Worker` is guarded by `Mutex`.
+unsafe impl Send for TokenizerInner {}
+unsafe impl Sync for TokenizerInner {}
+
+impl Drop for TokenizerInner {
+    fn drop(&mut self) {
+        // Drop the `Worker` (which borrows `tokenizer_ptr`) strictly BEFORE freeing the `Tokenizer`.
+        if let Ok(mut guard) = self.worker.lock() {
+            guard.take();
+        }
+        unsafe {
+            drop(Box::from_raw(self.tokenizer_ptr));
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct HirariTokenizer {
-    inner: Arc<Tokenizer>,
+    inner: Arc<TokenizerInner>,
 }
 
 impl HirariTokenizer {
@@ -66,9 +90,15 @@ impl HirariTokenizer {
         let file = File::open(path)?;
         let decoder = zstd::stream::read::Decoder::new(BufReader::new(file))?;
         let dict = Dictionary::read(decoder)?;
-        let tokenizer = Tokenizer::new(dict);
+        let tokenizer_ptr = Box::into_raw(Box::new(Tokenizer::new(dict)));
+        // SAFETY: `tokenizer_ptr` remains valid and immovable until `TokenizerInner::drop`,
+        // which drops `worker` strictly before freeing `tokenizer_ptr`.
+        let worker = unsafe { (&*tokenizer_ptr).new_worker() };
         Ok(Self {
-            inner: Arc::new(tokenizer),
+            inner: Arc::new(TokenizerInner {
+                worker: Mutex::new(Some(worker)),
+                tokenizer_ptr,
+            }),
         })
     }
 
@@ -77,7 +107,8 @@ impl HirariTokenizer {
         if sentence.is_empty() {
             return Vec::new();
         }
-        let mut worker = self.inner.new_worker();
+        let mut guard = self.inner.worker.lock().expect("tokenizer worker mutex poisoned");
+        let worker = guard.as_mut().expect("tokenizer worker dropped");
         worker.reset_sentence(sentence);
         worker.tokenize();
 

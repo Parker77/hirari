@@ -38,3 +38,8 @@ windows = { version = "0.62", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 windows-core = "0.62"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

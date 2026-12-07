@@ -1,7 +1,7 @@
 //! Pure Rust + Win32 + WebView2 multi-tab browser host (no desktop framework).
 
 use std::cell::RefCell;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use hirari_dict::{DictLangMode, LookupRequest};
 use hirari_reader::{
@@ -38,7 +38,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetClientRect, HTCAPTION, IsZoomed, PostMessageW, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE,
     SendMessageW, ShowWindow, WM_CLOSE, WM_NCLBUTTONDOWN,
 };
-use windows_core::{HSTRING, Interface, PCWSTR, PWSTR};
+use windows_core::{HSTRING, Interface, PCWSTR, PWSTR, w};
 
 use crate::engine::{HirariCore, profile_dir};
 use crate::ipc::{ChromeMessage, ContentMessage, TabSummary, parse_omnibox_url};
@@ -59,6 +59,7 @@ pub struct Tab {
     pub original_url: String,
     pub js_enabled: bool,
     pub is_settings_tab: bool,
+    pub nav_seq: u64,
     pub reader_mode: Option<WritingMode>,
     pub cached_reader_doc: Option<ReaderDocument>,
     pub controller: ICoreWebView2Controller,
@@ -172,17 +173,17 @@ impl BrowserApp {
         }
         let options: ICoreWebView2EnvironmentOptions = options_impl.into();
 
-        let app_cb = Rc::clone(&app);
+        let app_weak = Rc::downgrade(&app);
         let env_handler = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(
             move |result, env_opt| {
                 result?;
-                let Some(env) = env_opt else {
+                let (Some(env), Some(app_rc)) = (env_opt, app_weak.upgrade()) else {
                     return Ok(());
                 };
-                app_cb.borrow_mut().env = Some(env.clone());
-                Self::create_chrome_webview(Rc::clone(&app_cb), env.clone(), hwnd);
-                Self::create_panel_webview(Rc::clone(&app_cb), env.clone(), hwnd);
-                Self::create_tab(Rc::clone(&app_cb), None, true, false);
+                app_rc.borrow_mut().env = Some(env.clone());
+                Self::create_chrome_webview(Rc::clone(&app_rc), env.clone(), hwnd);
+                Self::create_panel_webview(Rc::clone(&app_rc), env.clone(), hwnd);
+                Self::create_tab(Rc::clone(&app_rc), None, true, false);
                 Ok(())
             },
         ));
@@ -202,13 +203,18 @@ impl BrowserApp {
         if dpi == 0 { 1.0 } else { dpi as f32 / 96.0 }
     }
 
+    /// Resizes Chrome, Side-Panel, and ONLY the active tab (background tabs resize lazily on switch).
     pub fn layout_all(&self) {
         let mut rc = RECT::default();
         unsafe {
             let _ = GetClientRect(self.hwnd, &mut rc);
         }
         let scale = self.dpi_scale();
-        let top_grip = if unsafe { IsZoomed(self.hwnd).as_bool() } { 0 } else { 3 };
+        let top_grip = if unsafe { IsZoomed(self.hwnd).as_bool() } {
+            0
+        } else {
+            3
+        };
         let chrome_h = top_grip + (CHROME_HEIGHT_DIP as f32 * scale).round() as i32;
         let panel_w = if self.panel_open {
             (PANEL_WIDTH_DIP as f32 * scale).round() as i32
@@ -238,7 +244,9 @@ impl BrowserApp {
         };
         if let Some(ctrl) = &self.panel_ctrl {
             unsafe {
-                let _ = ctrl.SetBounds(panel_rect);
+                if self.panel_open {
+                    let _ = ctrl.SetBounds(panel_rect);
+                }
                 let _ = ctrl.SetIsVisible(self.panel_open);
             }
         }
@@ -252,7 +260,9 @@ impl BrowserApp {
         for tab in &self.tabs {
             let visible = tab.id == self.active_tab_id;
             unsafe {
-                let _ = tab.controller.SetBounds(tab_rect);
+                if visible {
+                    let _ = tab.controller.SetBounds(tab_rect);
+                }
                 let _ = tab.controller.SetIsVisible(visible);
             }
         }
@@ -353,10 +363,10 @@ impl BrowserApp {
         }
     }
 
-    /// Attaches global browser keyboard shortcuts to any WebView2 controller.
-    fn attach_accelerators(app: Rc<RefCell<Self>>, ctrl: &ICoreWebView2Controller) {
+    /// Attaches global browser keyboard shortcuts using a Weak reference (no Rc cycles).
+    fn attach_accelerators(app_weak: Weak<RefCell<Self>>, ctrl: &ICoreWebView2Controller) {
         let handler = AcceleratorKeyPressedEventHandler::create(Box::new(move |_ctrl, args_opt| {
-            let Some(args) = args_opt else {
+            let (Some(args), Some(app)) = (args_opt, app_weak.upgrade()) else {
                 return Ok(());
             };
             let mut kind = COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN;
@@ -385,7 +395,7 @@ impl BrowserApp {
             } else if ctrl_down && vk == VK_TAB.0 {
                 Self::cycle_tab(Rc::clone(&app), if shift_down { -1 } else { 1 });
             } else if ctrl_down && vk == VK_L.0 {
-                Self::focus_omnibox(&app.borrow());
+                Self::focus_omnibox(Rc::clone(&app));
             } else if (ctrl_down && vk == VK_R.0) || vk == VK_F5.0 {
                 Self::handle_chrome_message(Rc::clone(&app), ChromeMessage::NavReload);
             } else if alt_down && vk == VK_LEFT.0 {
@@ -393,7 +403,7 @@ impl BrowserApp {
             } else if alt_down && vk == VK_RIGHT.0 {
                 Self::handle_chrome_message(Rc::clone(&app), ChromeMessage::NavForward);
             } else if vk == VK_F6.0 {
-                Self::cycle_pane_focus(&mut app.borrow_mut());
+                Self::cycle_pane_focus(Rc::clone(&app));
             } else {
                 handled = false;
             }
@@ -411,13 +421,17 @@ impl BrowserApp {
         }
     }
 
-    fn focus_omnibox(&self) {
-        if let Some(ctrl) = &self.chrome_ctrl {
+    fn focus_omnibox(app: Rc<RefCell<Self>>) {
+        let (ctrl, wv) = {
+            let st = app.borrow();
+            (st.chrome_ctrl.clone(), st.chrome_wv.clone())
+        };
+        if let Some(ctrl) = ctrl {
             unsafe {
                 let _ = ctrl.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
             }
         }
-        if let Some(wv) = &self.chrome_wv {
+        if let Some(wv) = wv {
             let h = HSTRING::from(r#"{"type":"focus_omnibox"}"#);
             unsafe {
                 let _ = wv.PostWebMessageAsJson(PCWSTR(h.as_ptr()));
@@ -425,32 +439,24 @@ impl BrowserApp {
         }
     }
 
-    fn cycle_pane_focus(&mut self) {
-        let slots = if self.panel_open { 3 } else { 2 };
-        self.focus_ring_idx = (self.focus_ring_idx + 1) % slots;
-        match self.focus_ring_idx {
-            0 => {
-                if let Some(c) = &self.chrome_ctrl {
-                    unsafe {
-                        let _ = c.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
-                    }
-                }
+    fn cycle_pane_focus(app: Rc<RefCell<Self>>) {
+        let target_ctrl = {
+            let mut st = app.borrow_mut();
+            let slots = if st.panel_open { 3 } else { 2 };
+            st.focus_ring_idx = (st.focus_ring_idx + 1) % slots;
+            match st.focus_ring_idx {
+                0 => st.chrome_ctrl.clone(),
+                1 => st
+                    .tabs
+                    .iter()
+                    .find(|t| t.id == st.active_tab_id)
+                    .map(|t| t.controller.clone()),
+                _ => st.panel_ctrl.clone(),
             }
-            1 => {
-                if let Some(t) = self.tabs.iter().find(|t| t.id == self.active_tab_id) {
-                    unsafe {
-                        let _ = t
-                            .controller
-                            .MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
-                    }
-                }
-            }
-            _ => {
-                if let Some(c) = &self.panel_ctrl {
-                    unsafe {
-                        let _ = c.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
-                    }
-                }
+        };
+        if let Some(c) = target_ctrl {
+            unsafe {
+                let _ = c.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
             }
         }
     }
@@ -485,7 +491,6 @@ impl BrowserApp {
             if unsafe { items.Count(&mut count) }.is_err() {
                 return Ok(());
             }
-            // Iterate backwards when removing items from ICoreWebView2ContextMenuItemCollection.
             for idx in (0..count).rev() {
                 let Ok(item) = (unsafe { items.GetValueAtIndex(idx) }) else {
                     continue;
@@ -520,29 +525,29 @@ impl BrowserApp {
     }
 
     fn create_chrome_webview(app: Rc<RefCell<Self>>, env: ICoreWebView2Environment, hwnd: HWND) {
-        let app_cb = Rc::clone(&app);
+        let app_weak = Rc::downgrade(&app);
         let handler = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(
             move |result, ctrl_opt| {
                 result?;
-                let Some(ctrl) = ctrl_opt else {
+                let (Some(ctrl), Some(app_cb)) = (ctrl_opt, app_weak.upgrade()) else {
                     return Ok(());
                 };
                 let theme = app_cb.borrow().settings.theme;
                 apply_webview_bg(&ctrl, theme);
-                Self::attach_accelerators(Rc::clone(&app_cb), &ctrl);
+                Self::attach_accelerators(Rc::downgrade(&app_cb), &ctrl);
                 let wv = unsafe { ctrl.CoreWebView2()? };
 
-                let app_msg = Rc::clone(&app_cb);
+                let msg_weak = Rc::downgrade(&app_cb);
                 let msg_handler = WebMessageReceivedEventHandler::create(Box::new(
                     move |_wv, args_opt| {
-                        let Some(args) = args_opt else {
+                        let (Some(args), Some(app_msg)) = (args_opt, msg_weak.upgrade()) else {
                             return Ok(());
                         };
                         let mut raw = PWSTR::null();
                         unsafe { args.WebMessageAsJson(&mut raw)? };
                         let json_str = take_pwstr(raw);
                         if let Ok(msg) = serde_json::from_str::<ChromeMessage>(&json_str) {
-                            Self::handle_chrome_message(Rc::clone(&app_msg), msg);
+                            Self::handle_chrome_message(app_msg, msg);
                         }
                         Ok(())
                     },
@@ -551,15 +556,18 @@ impl BrowserApp {
                 let html_str = themed_html(CHROME_HTML, theme);
                 unsafe {
                     wv.add_WebMessageReceived(&msg_handler, &mut token)?;
-                    let html = HSTRING::from(html_str);
-                    wv.NavigateToString(PCWSTR(html.as_ptr()))?;
                 }
 
                 {
                     let mut st = app_cb.borrow_mut();
                     st.chrome_ctrl = Some(ctrl);
-                    st.chrome_wv = Some(wv);
+                    st.chrome_wv = Some(wv.clone());
                     st.layout_all();
+                }
+
+                let html = HSTRING::from(html_str);
+                unsafe {
+                    wv.NavigateToString(PCWSTR(html.as_ptr()))?;
                 }
                 Ok(())
             },
@@ -570,29 +578,29 @@ impl BrowserApp {
     }
 
     fn create_panel_webview(app: Rc<RefCell<Self>>, env: ICoreWebView2Environment, hwnd: HWND) {
-        let app_cb = Rc::clone(&app);
+        let app_weak = Rc::downgrade(&app);
         let handler = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(
             move |result, ctrl_opt| {
                 result?;
-                let Some(ctrl) = ctrl_opt else {
+                let (Some(ctrl), Some(app_cb)) = (ctrl_opt, app_weak.upgrade()) else {
                     return Ok(());
                 };
                 let theme = app_cb.borrow().settings.theme;
                 apply_webview_bg(&ctrl, theme);
-                Self::attach_accelerators(Rc::clone(&app_cb), &ctrl);
+                Self::attach_accelerators(Rc::downgrade(&app_cb), &ctrl);
                 let wv = unsafe { ctrl.CoreWebView2()? };
 
-                let app_msg = Rc::clone(&app_cb);
+                let msg_weak = Rc::downgrade(&app_cb);
                 let msg_handler = WebMessageReceivedEventHandler::create(Box::new(
                     move |_wv, args_opt| {
-                        let Some(args) = args_opt else {
+                        let (Some(args), Some(app_msg)) = (args_opt, msg_weak.upgrade()) else {
                             return Ok(());
                         };
                         let mut raw = PWSTR::null();
                         unsafe { args.WebMessageAsJson(&mut raw)? };
                         let json_str = take_pwstr(raw);
                         if let Ok(msg) = serde_json::from_str::<ChromeMessage>(&json_str) {
-                            Self::handle_chrome_message(Rc::clone(&app_msg), msg);
+                            Self::handle_chrome_message(app_msg, msg);
                         }
                         Ok(())
                     },
@@ -601,15 +609,18 @@ impl BrowserApp {
                 let html_str = themed_html(PANEL_HTML, theme);
                 unsafe {
                     wv.add_WebMessageReceived(&msg_handler, &mut token)?;
-                    let html = HSTRING::from(html_str);
-                    wv.NavigateToString(PCWSTR(html.as_ptr()))?;
                 }
 
                 {
                     let mut st = app_cb.borrow_mut();
                     st.panel_ctrl = Some(ctrl);
-                    st.panel_wv = Some(wv);
+                    st.panel_wv = Some(wv.clone());
                     st.layout_all();
+                }
+
+                let html = HSTRING::from(html_str);
+                unsafe {
+                    wv.NavigateToString(PCWSTR(html.as_ptr()))?;
                 }
                 Ok(())
             },
@@ -635,12 +646,12 @@ impl BrowserApp {
             (env, st.hwnd, id)
         };
 
-        let app_cb = Rc::clone(&app);
+        let app_weak = Rc::downgrade(&app);
         let env_for_req = env.clone();
         let handler = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(
             move |result, ctrl_opt| {
                 result?;
-                let Some(ctrl) = ctrl_opt else {
+                let (Some(ctrl), Some(app_cb)) = (ctrl_opt, app_weak.upgrade()) else {
                     return Ok(());
                 };
                 let (theme, default_js) = {
@@ -648,7 +659,7 @@ impl BrowserApp {
                     (st.settings.theme, st.settings.default_js_enabled)
                 };
                 apply_webview_bg(&ctrl, theme);
-                Self::attach_accelerators(Rc::clone(&app_cb), &ctrl);
+                Self::attach_accelerators(Rc::downgrade(&app_cb), &ctrl);
                 let wv = unsafe { ctrl.CoreWebView2()? };
 
                 // 1. Strict tracking prevention & clean context menu
@@ -670,19 +681,18 @@ impl BrowserApp {
                 }
                 Self::attach_context_menu_pruner(&wv);
 
-                // 2. Network-level adblock + JS-OFF blocker
-                let star = HSTRING::from("*");
+                // 2. Network-level adblock + JS-OFF blocker (short-circuits non-http(s), zero-alloc strings)
                 unsafe {
                     let _ = wv.AddWebResourceRequestedFilter(
-                        PCWSTR(star.as_ptr()),
+                        w!("*"),
                         COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
                     );
                 }
-                let app_net = Rc::clone(&app_cb);
+                let net_weak = Rc::downgrade(&app_cb);
                 let env_net = env_for_req.clone();
                 let net_handler = WebResourceRequestedEventHandler::create(Box::new(
                     move |_wv, args_opt| {
-                        let Some(args) = args_opt else {
+                        let (Some(args), Some(app_net)) = (args_opt, net_weak.upgrade()) else {
                             return Ok(());
                         };
                         let req = unsafe { args.Request()? };
@@ -690,47 +700,47 @@ impl BrowserApp {
                         unsafe { req.Uri(&mut uri_pw)? };
                         let uri = take_pwstr(uri_pw);
 
+                        // Fast path: skip data:, blob:, about:, etc.
+                        if !uri.starts_with("http://") && !uri.starts_with("https://") {
+                            return Ok(());
+                        }
+
                         let mut ctx = COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL;
                         unsafe { args.ResourceContext(&mut ctx)? };
 
-                        let st = app_net.borrow();
-                        let tab_opt = st.tabs.iter().find(|t| t.id == tab_id);
-                        let js_enabled = tab_opt.map(|t| t.js_enabled).unwrap_or(true);
-                        let source_url = tab_opt
-                            .map(|t| t.original_url.clone())
-                            .unwrap_or_default();
+                        let should_block = {
+                            let st = app_net.borrow();
+                            let tab_opt = st.tabs.iter().find(|t| t.id == tab_id);
+                            let js_enabled = tab_opt.map(|t| t.js_enabled).unwrap_or(true);
+                            let source_url = tab_opt
+                                .map(|t| t.original_url.as_str())
+                                .unwrap_or("");
 
-                        let mut should_block = false;
-                        if !js_enabled && ctx == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT {
-                            should_block = true;
-                        } else if let Some(ab) = &st.core.adblock {
-                            let res_type = match ctx {
-                                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT => "document",
-                                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_STYLESHEET => "stylesheet",
-                                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE => "image",
-                                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT => "script",
-                                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST => "xhr",
-                                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH => "fetch",
-                                _ => "other",
-                            };
-                            should_block = ab.check_request(&uri, &source_url, res_type);
-                        }
-                        drop(st);
+                            if !js_enabled && ctx == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT {
+                                true
+                            } else if let Some(ab) = &st.core.adblock {
+                                let res_type = match ctx {
+                                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT => "document",
+                                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_STYLESHEET => "stylesheet",
+                                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE => "image",
+                                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT => "script",
+                                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST => "xhr",
+                                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH => "fetch",
+                                    _ => "other",
+                                };
+                                ab.check_request(&uri, source_url, res_type)
+                            } else {
+                                false
+                            }
+                        };
 
-                        if should_block {
-                            let reason = HSTRING::from("Blocked");
-                            let headers = HSTRING::from("");
-                            if let Ok(resp) = unsafe {
-                                env_net.CreateWebResourceResponse(
-                                    None,
-                                    403,
-                                    PCWSTR(reason.as_ptr()),
-                                    PCWSTR(headers.as_ptr()),
-                                )
-                            } {
-                                unsafe {
-                                    let _ = args.SetResponse(&resp);
-                                }
+                        if should_block
+                            && let Ok(resp) = unsafe {
+                                env_net.CreateWebResourceResponse(None, 403, w!("Blocked"), w!(""))
+                            }
+                        {
+                            unsafe {
+                                let _ = args.SetResponse(&resp);
                             }
                         }
                         Ok(())
@@ -742,10 +752,10 @@ impl BrowserApp {
                 }
 
                 // 3. NewWindowRequested -> open in new Hirari tab
-                let app_nw = Rc::clone(&app_cb);
+                let nw_weak = Rc::downgrade(&app_cb);
                 let nw_handler = NewWindowRequestedEventHandler::create(Box::new(
                     move |_wv, args_opt| {
-                        let Some(args) = args_opt else {
+                        let (Some(args), Some(app_nw)) = (args_opt, nw_weak.upgrade()) else {
                             return Ok(());
                         };
                         let mut uri_pw = PWSTR::null();
@@ -755,7 +765,7 @@ impl BrowserApp {
                         }
                         let uri = take_pwstr(uri_pw);
                         if !uri.is_empty() {
-                            Self::create_tab(Rc::clone(&app_nw), Some(uri), true, false);
+                            Self::create_tab(app_nw, Some(uri), true, false);
                         }
                         Ok(())
                     },
@@ -766,19 +776,20 @@ impl BrowserApp {
                 }
 
                 // 4. Title & URL sync (preserve original_url while in Reader Mode!)
-                let app_title = Rc::clone(&app_cb);
+                let title_weak = Rc::downgrade(&app_cb);
                 let title_handler = DocumentTitleChangedEventHandler::create(Box::new(
                     move |wv_opt, _args| {
-                        if let Some(w) = wv_opt {
-                            let mut t_pw = PWSTR::null();
-                            if unsafe { w.DocumentTitle(&mut t_pw) }.is_ok() {
-                                let title = take_pwstr(t_pw);
-                                let mut st = app_title.borrow_mut();
-                                if let Some(tab) = st.tabs.iter_mut().find(|t| t.id == tab_id) {
-                                    tab.title = title;
-                                }
-                                st.sync_chrome_state();
+                        let (Some(w), Some(app_title)) = (wv_opt, title_weak.upgrade()) else {
+                            return Ok(());
+                        };
+                        let mut t_pw = PWSTR::null();
+                        if unsafe { w.DocumentTitle(&mut t_pw) }.is_ok() {
+                            let title = take_pwstr(t_pw);
+                            let mut st = app_title.borrow_mut();
+                            if let Some(tab) = st.tabs.iter_mut().find(|t| t.id == tab_id) {
+                                tab.title = title;
                             }
+                            st.sync_chrome_state();
                         }
                         Ok(())
                     },
@@ -788,23 +799,25 @@ impl BrowserApp {
                     wv.add_DocumentTitleChanged(&title_handler, &mut title_token)?;
                 }
 
-                let app_src = Rc::clone(&app_cb);
+                let src_weak = Rc::downgrade(&app_cb);
                 let src_handler = SourceChangedEventHandler::create(Box::new(
                     move |wv_opt, _args| {
-                        if let Some(w) = wv_opt {
-                            let mut s_pw = PWSTR::null();
-                            if unsafe { w.Source(&mut s_pw) }.is_ok() {
-                                let url = take_pwstr(s_pw);
-                                let mut st = app_src.borrow_mut();
-                                if let Some(tab) = st.tabs.iter_mut().find(|t| t.id == tab_id)
-                                    && !tab.is_settings_tab
-                                    && tab.reader_mode.is_none()
-                                {
-                                    tab.original_url = url;
-                                    tab.cached_reader_doc = None;
-                                }
-                                st.sync_chrome_state();
+                        let (Some(w), Some(app_src)) = (wv_opt, src_weak.upgrade()) else {
+                            return Ok(());
+                        };
+                        let mut s_pw = PWSTR::null();
+                        if unsafe { w.Source(&mut s_pw) }.is_ok() {
+                            let url = take_pwstr(s_pw);
+                            let mut st = app_src.borrow_mut();
+                            if let Some(tab) = st.tabs.iter_mut().find(|t| t.id == tab_id)
+                                && !tab.is_settings_tab
+                                && tab.reader_mode.is_none()
+                            {
+                                tab.original_url = url;
+                                tab.cached_reader_doc = None;
+                                tab.nav_seq = tab.nav_seq.wrapping_add(1);
                             }
+                            st.sync_chrome_state();
                         }
                         Ok(())
                     },
@@ -815,19 +828,20 @@ impl BrowserApp {
                 }
 
                 // 5. Sync theme/prefs after every navigation completes
-                let app_nav = Rc::clone(&app_cb);
+                let nav_weak = Rc::downgrade(&app_cb);
                 let nav_done = NavigationCompletedEventHandler::create(Box::new(
                     move |wv_opt, _args| {
-                        if let Some(w) = wv_opt {
-                            let st = app_nav.borrow();
-                            let is_set = st
-                                .tabs
-                                .iter()
-                                .find(|t| t.id == tab_id)
-                                .map(|t| t.is_settings_tab)
-                                .unwrap_or(false);
-                            st.post_prefs_to_webview(&w, is_set);
-                        }
+                        let (Some(w), Some(app_nav)) = (wv_opt, nav_weak.upgrade()) else {
+                            return Ok(());
+                        };
+                        let st = app_nav.borrow();
+                        let is_set = st
+                            .tabs
+                            .iter()
+                            .find(|t| t.id == tab_id)
+                            .map(|t| t.is_settings_tab)
+                            .unwrap_or(false);
+                        st.post_prefs_to_webview(&w, is_set);
                         Ok(())
                     },
                 ));
@@ -837,11 +851,12 @@ impl BrowserApp {
                 }
 
                 // 6. Channel A (Untrusted webpage): STRICTLY read-only lookup & middle-click bg link
-                //    (Settings tab is explicitly verified via `tab.is_settings_tab` for `update_settings`)
-                let app_msg = Rc::clone(&app_cb);
+                let msg_weak = Rc::downgrade(&app_cb);
                 let msg_handler = WebMessageReceivedEventHandler::create(Box::new(
                     move |wv_opt, args_opt| {
-                        let (Some(w), Some(args)) = (wv_opt, args_opt) else {
+                        let (Some(w), Some(args), Some(app_msg)) =
+                            (wv_opt, args_opt, msg_weak.upgrade())
+                        else {
                             return Ok(());
                         };
                         let mut raw = PWSTR::null();
@@ -860,7 +875,7 @@ impl BrowserApp {
                                 serde_json::from_str::<ChromeMessage>(&json_str)
                         {
                             Self::handle_chrome_message(
-                                Rc::clone(&app_msg),
+                                app_msg,
                                 ChromeMessage::UpdateSettings { settings },
                             );
                             return Ok(());
@@ -874,7 +889,6 @@ impl BrowserApp {
                                 pin_to_panel,
                             }) => {
                                 let core = Rc::clone(&app_msg.borrow().core);
-                                // Fast path: hover skips examples & kanji (<2ms); click fetches Both once for 0ms switching!
                                 let data = if let (Some(tok), Some(dict)) =
                                     (core.tokenizer(), &core.dict)
                                 {
@@ -910,11 +924,14 @@ impl BrowserApp {
                                 }
 
                                 if pin_to_panel && data.is_some() {
-                                    let mut st = app_msg.borrow_mut();
-                                    st.panel_open = true;
-                                    st.layout_all();
-                                    st.sync_chrome_state();
-                                    if let Some(panel_wv) = &st.panel_wv {
+                                    let panel_wv = {
+                                        let mut st = app_msg.borrow_mut();
+                                        st.panel_open = true;
+                                        st.layout_all();
+                                        st.sync_chrome_state();
+                                        st.panel_wv.clone()
+                                    };
+                                    if let Some(panel_wv) = panel_wv {
                                         let p_msg = json!({
                                             "type": "panel_lookup",
                                             "data": data,
@@ -930,7 +947,7 @@ impl BrowserApp {
                             }
                             Ok(ContentMessage::OpenLinkBg { url }) => {
                                 if url.starts_with("http://") || url.starts_with("https://") {
-                                    Self::create_tab(Rc::clone(&app_msg), Some(url), false, false);
+                                    Self::create_tab(app_msg, Some(url), false, false);
                                 }
                             }
                             Err(_) => {}
@@ -943,36 +960,20 @@ impl BrowserApp {
                     wv.add_WebMessageReceived(&msg_handler, &mut msg_token)?;
                 }
 
-                // 7. Inject immersion overlay before every document is created (including Settings so learners can look up Japanese UI terms!)
+                // 7. Inject immersion overlay before every document is created
                 let inject = HSTRING::from(CONTENT_INJECT_JS);
                 unsafe {
-                    let _ =
-                        wv.AddScriptToExecuteOnDocumentCreated(PCWSTR(inject.as_ptr()), None);
+                    let _ = wv.AddScriptToExecuteOnDocumentCreated(PCWSTR(inject.as_ptr()), None);
                 }
 
-                // 8. Navigate to Settings, URL, or 100% offline Start Page (theme pre-baked -> zero flash!)
+                // 8. Register Tab in `st.tabs` STRICTLY BEFORE calling Navigate so the very first
+                //    WebResourceRequested sees `js_enabled` and `original_url` (no startup race!).
                 let (title, url_display) = if is_settings {
-                    let hs = HSTRING::from(themed_html(SETTINGS_HTML, theme));
-                    unsafe {
-                        let _ = wv.NavigateToString(PCWSTR(hs.as_ptr()));
-                    }
                     ("設定・情報".to_string(), "hirari://settings".to_string())
                 } else {
                     match &initial_url {
-                        Some(u) if !u.is_empty() => {
-                            let hu = HSTRING::from(u.as_str());
-                            unsafe {
-                                let _ = wv.Navigate(PCWSTR(hu.as_ptr()));
-                            }
-                            ("読み込み中…".to_string(), u.clone())
-                        }
-                        _ => {
-                            let hs = HSTRING::from(themed_html(START_HTML, theme));
-                            unsafe {
-                                let _ = wv.NavigateToString(PCWSTR(hs.as_ptr()));
-                            }
-                            ("ひらり".to_string(), "about:blank".to_string())
-                        }
+                        Some(u) if !u.is_empty() => ("読み込み中…".to_string(), u.clone()),
+                        _ => ("ひらり".to_string(), "about:blank".to_string()),
                     }
                 };
 
@@ -984,16 +985,35 @@ impl BrowserApp {
                         original_url: url_display,
                         js_enabled: default_js,
                         is_settings_tab: is_settings,
+                        nav_seq: 1,
                         reader_mode: None,
                         cached_reader_doc: None,
                         controller: ctrl,
-                        webview: wv,
+                        webview: wv.clone(),
                     });
                     if activate || st.active_tab_id == 0 {
                         st.active_tab_id = tab_id;
                     }
                     st.layout_all();
                     st.sync_chrome_state();
+                }
+
+                // 9. Now navigate (outside any RefCell borrow!)
+                if is_settings {
+                    let hs = HSTRING::from(themed_html(SETTINGS_HTML, theme));
+                    unsafe {
+                        let _ = wv.NavigateToString(PCWSTR(hs.as_ptr()));
+                    }
+                } else if let Some(u) = initial_url.filter(|s| !s.is_empty()) {
+                    let hu = HSTRING::from(u.as_str());
+                    unsafe {
+                        let _ = wv.Navigate(PCWSTR(hu.as_ptr()));
+                    }
+                } else {
+                    let hs = HSTRING::from(themed_html(START_HTML, theme));
+                    unsafe {
+                        let _ = wv.NavigateToString(PCWSTR(hs.as_ptr()));
+                    }
                 }
                 Ok(())
             },
@@ -1025,22 +1045,28 @@ impl BrowserApp {
                 }
             }
             ChromeMessage::TabClose { tab_id } => {
-                let should_spawn_new = {
+                let (removed_ctrl, should_spawn_new) = {
                     let mut st = app.borrow_mut();
-                    if let Some(pos) = st.tabs.iter().position(|t| t.id == tab_id) {
+                    let ctrl = if let Some(pos) = st.tabs.iter().position(|t| t.id == tab_id) {
                         let tab = st.tabs.remove(pos);
-                        unsafe {
-                            let _ = tab.controller.Close();
-                        }
                         if st.active_tab_id == tab_id {
                             let next_idx = pos.min(st.tabs.len().saturating_sub(1));
                             st.active_tab_id = st.tabs.get(next_idx).map(|t| t.id).unwrap_or(0);
                         }
                         st.layout_all();
                         st.sync_chrome_state();
-                    }
-                    st.tabs.is_empty()
+                        Some(tab.controller)
+                    } else {
+                        None
+                    };
+                    (ctrl, st.tabs.is_empty())
                 };
+                // Close COM controller strictly AFTER dropping RefCell borrow.
+                if let Some(ctrl) = removed_ctrl {
+                    unsafe {
+                        let _ = ctrl.Close();
+                    }
+                }
                 if should_spawn_new {
                     Self::create_tab(app, None, true, false);
                 }
@@ -1062,69 +1088,102 @@ impl BrowserApp {
                         Self::open_or_focus_settings(app);
                         return;
                     }
-                    let mut st = app.borrow_mut();
-                    let active_id = st.active_tab_id;
-                    if let Some(tab) = st.tabs.iter_mut().find(|t| t.id == active_id) {
-                        tab.is_settings_tab = false;
-                        tab.reader_mode = None;
-                        tab.cached_reader_doc = None;
-                        tab.original_url = url.clone();
+                    let wv_opt = {
+                        let mut st = app.borrow_mut();
+                        let active_id = st.active_tab_id;
+                        let wv = st.tabs.iter_mut().find(|t| t.id == active_id).map(|tab| {
+                            tab.is_settings_tab = false;
+                            tab.reader_mode = None;
+                            tab.cached_reader_doc = None;
+                            tab.original_url = url.clone();
+                            tab.nav_seq = tab.nav_seq.wrapping_add(1);
+                            tab.webview.clone()
+                        });
+                        st.sync_chrome_state();
+                        wv
+                    };
+                    if let Some(wv) = wv_opt {
                         let h = HSTRING::from(url);
                         unsafe {
-                            let _ = tab.webview.Navigate(PCWSTR(h.as_ptr()));
+                            let _ = wv.Navigate(PCWSTR(h.as_ptr()));
                         }
                     }
-                    st.sync_chrome_state();
                 } else {
                     Self::run_dict_search(app, input);
                 }
             }
             ChromeMessage::NavBack => {
-                let st = app.borrow();
-                if let Some(tab) = st.tabs.iter().find(|t| t.id == st.active_tab_id) {
+                let wv = {
+                    let st = app.borrow();
+                    st.tabs
+                        .iter()
+                        .find(|t| t.id == st.active_tab_id)
+                        .map(|t| t.webview.clone())
+                };
+                if let Some(wv) = wv {
                     unsafe {
-                        let _ = tab.webview.GoBack();
+                        let _ = wv.GoBack();
                     }
                 }
             }
             ChromeMessage::NavForward => {
-                let st = app.borrow();
-                if let Some(tab) = st.tabs.iter().find(|t| t.id == st.active_tab_id) {
+                let wv = {
+                    let st = app.borrow();
+                    st.tabs
+                        .iter()
+                        .find(|t| t.id == st.active_tab_id)
+                        .map(|t| t.webview.clone())
+                };
+                if let Some(wv) = wv {
                     unsafe {
-                        let _ = tab.webview.GoForward();
+                        let _ = wv.GoForward();
                     }
                 }
             }
             ChromeMessage::NavReload => {
-                let mut st = app.borrow_mut();
-                let active_id = st.active_tab_id;
-                if let Some(tab) = st.tabs.iter_mut().find(|t| t.id == active_id) {
-                    if tab.reader_mode.is_some() {
-                        // Exiting reader mode on reload restores the real webpage cleanly.
-                        tab.reader_mode = None;
-                        tab.cached_reader_doc = None;
-                        let theme = st.settings.theme;
-                        if let Some(tab) = st.tabs.iter().find(|t| t.id == active_id) {
-                            Self::restore_tab_original_page(tab, theme);
+                let action = {
+                    let mut st = app.borrow_mut();
+                    let active_id = st.active_tab_id;
+                    let theme = st.settings.theme;
+                    let res = st.tabs.iter_mut().find(|t| t.id == active_id).map(|tab| {
+                        tab.nav_seq = tab.nav_seq.wrapping_add(1);
+                        if tab.reader_mode.is_some() {
+                            tab.reader_mode = None;
+                            tab.cached_reader_doc = None;
+                            (tab.webview.clone(), Some((tab.original_url.clone(), theme)))
+                        } else {
+                            (tab.webview.clone(), None)
                         }
+                    });
+                    st.sync_chrome_state();
+                    res
+                };
+                if let Some((wv, restore)) = action {
+                    if let Some((orig_url, theme)) = restore {
+                        Self::navigate_webview_to_original(&wv, &orig_url, theme);
                     } else {
                         unsafe {
-                            let _ = tab.webview.Reload();
+                            let _ = wv.Reload();
                         }
                     }
                 }
-                st.sync_chrome_state();
             }
             ChromeMessage::ToggleJs { enabled } => {
-                let mut st = app.borrow_mut();
-                let active_id = st.active_tab_id;
-                if let Some(tab) = st.tabs.iter_mut().find(|t| t.id == active_id) {
-                    tab.js_enabled = enabled;
+                let wv = {
+                    let mut st = app.borrow_mut();
+                    let active_id = st.active_tab_id;
+                    let wv = st.tabs.iter_mut().find(|t| t.id == active_id).map(|tab| {
+                        tab.js_enabled = enabled;
+                        tab.webview.clone()
+                    });
+                    st.sync_chrome_state();
+                    wv
+                };
+                if let Some(wv) = wv {
                     unsafe {
-                        let _ = tab.webview.Reload();
+                        let _ = wv.Reload();
                     }
                 }
-                st.sync_chrome_state();
             }
             ChromeMessage::ToggleReader { writing_mode } => {
                 Self::toggle_reader_mode(app, writing_mode);
@@ -1204,35 +1263,37 @@ impl BrowserApp {
         }
     }
 
-    fn restore_tab_original_page(tab: &Tab, theme: Theme) {
-        if tab.original_url.is_empty() || tab.original_url == "about:blank" {
+    fn navigate_webview_to_original(wv: &ICoreWebView2, original_url: &str, theme: Theme) {
+        if original_url.is_empty() || original_url == "about:blank" {
             let hs = HSTRING::from(themed_html(START_HTML, theme));
             unsafe {
-                let _ = tab.webview.NavigateToString(PCWSTR(hs.as_ptr()));
+                let _ = wv.NavigateToString(PCWSTR(hs.as_ptr()));
             }
         } else {
-            let hu = HSTRING::from(tab.original_url.as_str());
+            let hu = HSTRING::from(original_url);
             unsafe {
-                let _ = tab.webview.Navigate(PCWSTR(hu.as_ptr()));
+                let _ = wv.Navigate(PCWSTR(hu.as_ptr()));
             }
         }
     }
 
     fn run_dict_search(app: Rc<RefCell<Self>>, query: String) {
-        let mut st = app.borrow_mut();
-        st.panel_open = true;
-        st.layout_all();
-        st.sync_chrome_state();
+        let (core, panel_wv) = {
+            let mut st = app.borrow_mut();
+            st.panel_open = true;
+            st.layout_all();
+            st.sync_chrome_state();
+            (Rc::clone(&st.core), st.panel_wv.clone())
+        };
 
-        // Always fetch Both so panel.html can filter EN / J-J / Both at 0ms without re-querying!
-        let entries = if let Some(dict) = &st.core.dict {
+        let entries = if let Some(dict) = &core.dict {
             dict.search(&query, DictLangMode::Both, 50)
                 .unwrap_or_default()
         } else {
             Vec::new()
         };
 
-        if let Some(panel_wv) = &st.panel_wv {
+        if let Some(panel_wv) = panel_wv {
             let msg = json!({
                 "type": "panel_search",
                 "query": query,
@@ -1247,7 +1308,7 @@ impl BrowserApp {
     }
 
     fn toggle_reader_mode(app: Rc<RefCell<Self>>, requested_mode: WritingMode) {
-        let (tab_id, wv, source_url, current_mode, cached_doc, opts) = {
+        let (tab_id, wv, source_url, expected_nav_seq, current_mode, cached_doc, opts, theme) = {
             let st = app.borrow();
             let Some(tab) = st.tabs.iter().find(|t| t.id == st.active_tab_id) else {
                 return;
@@ -1265,58 +1326,76 @@ impl BrowserApp {
                 tab.id,
                 tab.webview.clone(),
                 tab.original_url.clone(),
+                tab.nav_seq,
                 tab.reader_mode,
                 tab.cached_reader_doc.clone(),
                 opts,
+                st.settings.theme,
             )
         };
 
         // Case 1: Clicking the currently active Reader button -> EXIT Reader mode cleanly!
         if current_mode == Some(requested_mode) {
-            let mut st = app.borrow_mut();
-            let theme = st.settings.theme;
-            if let Some(tab) = st.tabs.iter_mut().find(|t| t.id == tab_id) {
-                tab.reader_mode = None;
-                Self::restore_tab_original_page(tab, theme);
+            {
+                let mut st = app.borrow_mut();
+                if let Some(tab) = st.tabs.iter_mut().find(|t| t.id == tab_id) {
+                    tab.reader_mode = None;
+                }
+                st.sync_chrome_state();
             }
-            st.sync_chrome_state();
+            Self::navigate_webview_to_original(&wv, &source_url, theme);
             return;
         }
 
-        // Case 2: Switching Horizontal <-> Vertical -> re-render CACHED ReaderDocument (zero H1 cloning!)
+        // Case 2: Switching Horizontal <-> Vertical -> re-render CACHED ReaderDocument
         if let Some(doc) = cached_doc {
             let html = render_reader_html(&doc, &opts);
+            {
+                let mut st = app.borrow_mut();
+                if let Some(tab) = st.tabs.iter_mut().find(|t| t.id == tab_id) {
+                    tab.reader_mode = Some(requested_mode);
+                }
+                st.sync_chrome_state();
+            }
             let h = HSTRING::from(html);
             unsafe {
                 let _ = wv.NavigateToString(PCWSTR(h.as_ptr()));
             }
-            let mut st = app.borrow_mut();
-            if let Some(tab) = st.tabs.iter_mut().find(|t| t.id == tab_id) {
-                tab.reader_mode = Some(requested_mode);
-            }
-            st.sync_chrome_state();
             return;
         }
 
         // Case 3: Entering Reader mode from a live webpage -> extract once and cache!
-        let app_cb = Rc::clone(&app);
+        // Verify `nav_seq` still matches when async ExecuteScript returns (prevents stale overwrites).
+        let app_weak = Rc::downgrade(&app);
         let wv_cb = wv.clone();
         let handler = ExecuteScriptCompletedHandler::create(Box::new(move |res, json_str| {
             res?;
+            let Some(app_cb) = app_weak.upgrade() else {
+                return Ok(());
+            };
             if let Ok(raw_html) = serde_json::from_str::<String>(&json_str)
                 && let Ok(doc) = extract_article(&raw_html, &source_url)
             {
                 let html = render_reader_html(&doc, &opts);
-                let h = HSTRING::from(html);
-                unsafe {
-                    let _ = wv_cb.NavigateToString(PCWSTR(h.as_ptr()));
+                let still_valid = {
+                    let mut st = app_cb.borrow_mut();
+                    if let Some(tab) = st.tabs.iter_mut().find(|t| t.id == tab_id)
+                        && tab.nav_seq == expected_nav_seq
+                    {
+                        tab.reader_mode = Some(requested_mode);
+                        tab.cached_reader_doc = Some(doc);
+                        st.sync_chrome_state();
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if still_valid {
+                    let h = HSTRING::from(html);
+                    unsafe {
+                        let _ = wv_cb.NavigateToString(PCWSTR(h.as_ptr()));
+                    }
                 }
-                let mut st = app_cb.borrow_mut();
-                if let Some(tab) = st.tabs.iter_mut().find(|t| t.id == tab_id) {
-                    tab.reader_mode = Some(requested_mode);
-                    tab.cached_reader_doc = Some(doc);
-                }
-                st.sync_chrome_state();
             }
             Ok(())
         }));

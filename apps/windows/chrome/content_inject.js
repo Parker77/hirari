@@ -254,8 +254,9 @@
   }
 
   /**
-   * Walks the enclosing block element, concatenating all visible non-<rt>/<rp> text nodes
-   * so `<ruby>盗<rt>ぬす</rt></ruby>まれた` is seen as the intact sentence `...盗まれた...`!
+   * Walks the enclosing block element, concatenating visible non-<rt>/<rp> text nodes
+   * so `<ruby>盗<rt>ぬす</rt></ruby>まれた` is seen as `...盗まれた...`.
+   * Bounded to stop ~240 chars after hitNode so huge single-container novels stay O(1).
    */
   function extractBlockSentence(hitNode, hitOffset) {
     const block = findEnclosingBlock(hitNode);
@@ -280,6 +281,9 @@
       }
       fullText += val;
       segments.push({ node: cur, start, end: fullText.length });
+      if (globalOffset >= 0 && fullText.length - globalOffset >= 240) {
+        break;
+      }
     }
 
     if (globalOffset < 0) {
