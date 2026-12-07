@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Hirari—ひらり
+GenericName=Japanese Immersion Web Browser
+Comment=Lightweight, privacy-first web browser with built-in offline Japanese dictionaries
+Exec=hirari %U
+Icon=org.hirari.Browser
+Terminal=false
+Categories=Network;WebBrowser;Education;Languages;
+StartupWMClass=org.hirari.Browser
+MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;

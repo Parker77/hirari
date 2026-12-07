@@ -1,0 +1,22 @@
+[package]
+name = "hirari-linux"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "hirari"
+path = "src/main.rs"
+
+[dependencies]
+hirari-nlp = { path = "../../core/hirari-nlp" }
+hirari-dict = { path = "../../core/hirari-dict" }
+hirari-adblock = { path = "../../core/hirari-adblock" }
+hirari-reader = { path = "../../core/hirari-reader" }
+serde.workspace = true
+serde_json.workspace = true
+url.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk4 = { version = "0.9", features = ["v4_12"] }
+webkit6 = "0.4"

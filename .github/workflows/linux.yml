@@ -1,0 +1,34 @@
+name: Linux Build & Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install GTK4 & WebKitGTK 6.0 dev libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config \
+            libgtk-4-dev \
+            libwebkitgtk-6.0-dev
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Clippy (core + Linux app)
+        run: cargo clippy -p hirari-nlp -p hirari-dict -p hirari-adblock -p hirari-reader -p hirari-uniffi -p hirari-linux --all-targets -- -D warnings
+
+      - name: Test (core + Linux app)
+        run: cargo test -p hirari-nlp -p hirari-dict -p hirari-adblock -p hirari-reader -p hirari-uniffi -p hirari-linux --release
+
+      - name: Build Linux release binary
+        run: cargo build --release -p hirari-linux

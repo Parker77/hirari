@@ -5,7 +5,7 @@
   <p>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-8B2013.svg" alt="License: AGPL-3.0-only" /></a>
     <img src="https://img.shields.io/badge/rust-2024%20edition-1A1714.svg" alt="Rust 2024" />
-    <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Android-1A1714.svg" alt="Platform: Windows | Android" />
+    <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20Android-1A1714.svg" alt="Platform: Windows | Linux | Android" />
     <img src="https://img.shields.io/badge/telemetry-zero%20dial--home-453F38.svg" alt="Zero Telemetry" />
   </p>
 </div>
@@ -82,10 +82,11 @@ hirari/
 │   ├── hirari-reader/          # Boilerplate stripper + horizontal/vertical JP typography engine
 │   └── hirari-uniffi/          # UniFFI Rust-to-Kotlin FFI bridge & bindgen binary
 ├── apps/
-│   ├── windows/                # Windows MVP (Pure Rust + Win32 + webview2-com, no framework)
+│   ├── windows/                # Windows Desktop (Pure Rust + Win32 + webview2-com, no framework)
 │   │   ├── src/                # Win32 frameless window, multi-tab WebView2 host, hardened IPC
-│   │   ├── chrome/             # Minimal vanilla HTML/CSS/JS chrome, panel, settings, content_inject.js
+│   │   ├── chrome/             # Shared vanilla HTML/CSS/JS chrome, panel, settings, content_inject.js
 │   │   └── assets/             # Original Hirari SVG logo & multi-res hirari.ico
+│   ├── linux/                  # Linux Desktop (Pure Rust + GTK4 + WebKitGTK 6.0, XDG-compliant)
 │   └── android/                # Native Android Kotlin + Jetpack Compose + System WebView app
 └── scripts/                    # Reproducible pure-Go helper CLI (go run -C scripts . <cmd>)
     ├── unidic.go               # Downloads precompiled UniDic-CWJ 3.1.1 -> unidic.dic.zst
@@ -127,6 +128,33 @@ Launch the browser:
 
 ---
 
+## Building from Source (Linux)
+
+### Prerequisites
+- **GTK4 & WebKitGTK 6.0** development libraries:
+  - Debian / Ubuntu: `sudo apt install pkg-config libgtk-4-dev libwebkitgtk-6.0-dev`
+  - Fedora: `sudo dnf install pkgconf-pkg-config gtk4-devel webkitgtk6.0-devel`
+  - Arch: `sudo pacman -S pkgconf gtk4 webkitgtk-6.0`
+- **Rust** (stable toolchain) & **Go 1.24+** (for the offline data pack helper)
+
+### 1. Build the Offline Data Pack
+```bash
+go run -C scripts . unidic
+go run -C scripts . dictionaries
+go run -C scripts . filters
+```
+This populates `~/.local/share/hirari/data/` with `unidic.dic.zst`, `hirari_dict.db`, and `hirari_filters.dat`.
+
+### 2. Build & Install
+```bash
+cargo build --release -p hirari-linux
+./target/release/hirari
+# Optional: install binary, SVG icon, and .desktop launcher into ~/.local/
+./apps/linux/install-desktop.sh
+```
+
+---
+
 ## Building from Source (Android)
 
 ### Prerequisites
@@ -157,6 +185,7 @@ This outputs `apps\android\app\build\outputs\apk\debug\app-debug.apk`. Copy the 
 ## Roadmap
 
 - **Windows Desktop (`apps/windows/`)** *(implemented)*: Multi-tab frameless WebView2 browser, local UniDic + JMdict/KANJIDIC2/Ja-Wiktionary/Tatoeba engine, horizontal & vertical Reader Mode, `adblock-rust` + JS toggle, Showa AAA Light/Dark themes.
+- **Linux Desktop (`apps/linux/`)** *(implemented, CI-ready)*: Pure Rust + GTK4 + WebKitGTK 6.0 browser reusing `core/` and the desktop vanilla HTML/CSS/JS chrome, XDG data/config paths, and FreeDesktop launcher integration.
 - **Android Edition (`apps/android/` + `core/hirari-uniffi/`)** *(implemented & APK building; pending on-device testing)*: Native Jetpack Compose browser chrome + Android System WebView (`shouldInterceptRequest` + `@JavascriptInterface`) sharing 100% of `core/` via `cargo-ndk` + Mozilla **UniFFI**, with tap-to-lookup bottom sheets and Showa Light/Dark themes.
 - **Immersion Power Features**: In-app Yomitan `.zip` dictionary import UI, page-wide on-demand furigana toggle, local vocabulary familiarity highlighting (known/learning/new), pitch accent visual graphs, optional local CSV / AnkiConnect export, and an in-app Android data-pack importer.
 
@@ -189,6 +218,7 @@ Hirari is licensed under the **GNU Affero General Public License v3.0 (`AGPL-3.0
 - `vibrato`—MIT / Apache-2.0
 - `adblock` (`adblock-rust`, Brave Software)—MPL-2.0
 - `windows` / `windows-core` / `webview2-com`—MIT / Apache-2.0
+- `gtk4` / `webkit6` (`gtk-rs`, Linux)—MIT
 - `rusqlite` / SQLite—MIT / Public Domain
 - `uniffi`—MPL-2.0
 - `modernc.org/sqlite` & `github.com/ulikunitz/xz` (Go build helpers)—BSD-3-Clause
