@@ -201,6 +201,7 @@ button:focus-visible, input:focus-visible {
   transition: border-color 0.16s ease;
 }
 #omnibox:focus { border-color: var(--accent); outline: none; }
+#omnibox:focus-visible { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: -1px; }
 </style>
 </head>
 <body>
@@ -326,9 +327,32 @@ button:focus-visible, input:focus-visible {
         }
       });
       el.addEventListener("keydown", (e) => {
+        // Never hijack Enter/Space when focus is inside a child control (e.g. .tab-close button)
+        if (e.target !== el) return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           send({ type: "tab_switch", tabId: t.id });
+        } else if (e.key === "Delete") {
+          e.preventDefault();
+          send({ type: "tab_close", tabId: t.id });
+        } else if (e.key === "ArrowRight" || e.key === "ArrowLeft" || e.key === "Home" || e.key === "End") {
+          e.preventDefault();
+          const allTabs = Array.from(tabsEl.querySelectorAll('.tab[role="tab"]'));
+          const idx = allTabs.indexOf(el);
+          if (idx === -1 || allTabs.length === 0) return;
+          let nextIdx = idx;
+          if (e.key === "ArrowRight") nextIdx = (idx + 1) % allTabs.length;
+          else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + allTabs.length) % allTabs.length;
+          else if (e.key === "Home") nextIdx = 0;
+          else if (e.key === "End") nextIdx = allTabs.length - 1;
+          const targetTab = state.tabs[nextIdx];
+          if (targetTab) {
+            send({ type: "tab_switch", tabId: targetTab.id });
+            requestAnimationFrame(() => {
+              const updated = tabsEl.querySelectorAll('.tab[role="tab"]')[nextIdx];
+              if (updated) updated.focus();
+            });
+          }
         }
       });
 
@@ -391,6 +415,10 @@ button:focus-visible, input:focus-visible {
     if (e.key === "Enter") {
       const val = omnibox.value.trim();
       if (val) send({ type: "navigate", input: val });
+      omnibox.blur();
+    } else if (e.key === "Escape") {
+      const active = state.tabs.find((t) => t.id === state.activeId);
+      omnibox.value = active ? formatDisplayUrl(active.url) : "";
       omnibox.blur();
     }
   });

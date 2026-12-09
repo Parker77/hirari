@@ -382,6 +382,12 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
         setLoading(true);
         send({ type: "dict_search", query: q });
       }
+    } else if (e.key === "Escape") {
+      if (searchInput.value) {
+        searchInput.value = "";
+      } else {
+        searchInput.blur();
+      }
     }
   });
 

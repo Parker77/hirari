@@ -26,7 +26,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     IsZoomed, LoadCursorW, LoadIconW, MSG, NCCALCSIZE_PARAMS, PostQuitMessage, RegisterClassW,
     SM_CXFRAME, SM_CXPADDEDBORDER, SM_CYFRAME, SW_HIDE, SW_SHOW, SWP_FRAMECHANGED, SWP_NOACTIVATE,
     SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow, TranslateMessage, WM_CLOSE,
-    WM_DESTROY, WM_DPICHANGED, WM_NCCALCSIZE, WM_NCHITTEST, WM_SIZE, WNDCLASSW,
+    WM_DESTROY, WM_DPICHANGED, WM_NCCALCSIZE, WM_NCHITTEST, WM_SETFOCUS, WM_SIZE, WNDCLASSW,
     WS_OVERLAPPEDWINDOW,
 };
 use windows_core::{PCWSTR, w};
@@ -107,6 +107,14 @@ unsafe extern "system" fn wndproc(
             APP_STATE.with(|slot| {
                 if let Some(app) = slot.borrow().as_ref() {
                     app.borrow().layout_all();
+                }
+            });
+            LRESULT(0)
+        }
+        WM_SETFOCUS => {
+            APP_STATE.with(|slot| {
+                if let Some(app) = slot.borrow().as_ref() {
+                    app.borrow().focus_active();
                 }
             });
             LRESULT(0)

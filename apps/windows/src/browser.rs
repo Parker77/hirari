@@ -421,6 +421,22 @@ impl BrowserApp {
         }
     }
 
+    /// Moves keyboard focus into the active tab's WebView2 (falling back to chrome)
+    /// when the top-level Win32 window gains focus (e.g., via Alt+Tab).
+    pub fn focus_active(&self) {
+        let target = self
+            .tabs
+            .iter()
+            .find(|t| t.id == self.active_tab_id)
+            .map(|t| t.controller.clone())
+            .or_else(|| self.chrome_ctrl.clone());
+        if let Some(ctrl) = target {
+            unsafe {
+                let _ = ctrl.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+            }
+        }
+    }
+
     fn focus_omnibox(app: Rc<RefCell<Self>>) {
         let (ctrl, wv) = {
             let st = app.borrow();
