@@ -236,7 +236,7 @@ pub fn lookup_in_context(
     };
 
     let primary = &span.primary_token;
-    let in_context_reading = primary.reading_kana.clone();
+    let mut in_context_reading = primary.reading_kana.clone();
 
     // Find the first candidate that resolves to dictionary entries.
     let mut matched_term = primary.orth_base.clone();
@@ -254,6 +254,31 @@ pub fn lookup_in_context(
             break;
         }
     }
+
+    // If a longer multi-token compound matched, synchronize in_context_reading and ruby_segments
+    // with the full matched_surface instead of leaving them truncated to primary_token.
+    let ruby_segments = if matched_surface == primary.surface {
+        primary.ruby_segments.clone()
+    } else {
+        if let Some(best_reading) = entries
+            .iter()
+            .find(|e| e.expression == matched_surface && !e.reading.is_empty())
+            .or_else(|| entries.iter().find(|e| !e.reading.is_empty()))
+            .map(|e| e.reading.clone())
+        {
+            in_context_reading = best_reading;
+        } else {
+            let joined: String = tokenizer
+                .tokenize(&matched_surface)
+                .into_iter()
+                .map(|t| t.reading_kana)
+                .collect();
+            if !joined.is_empty() {
+                in_context_reading = joined;
+            }
+        }
+        hirari_nlp::ruby::align_ruby(&matched_surface, &in_context_reading)
+    };
 
     // Sort: matching in-context reading first, then priority DESC.
     entries.sort_by(|a, b| {
@@ -294,7 +319,7 @@ pub fn lookup_in_context(
         match_char_start,
         match_char_end,
         in_context_reading,
-        ruby_segments: primary.ruby_segments.clone(),
+        ruby_segments,
         alternative_readings,
         inflection_chain,
         entries,

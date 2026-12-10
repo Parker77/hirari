@@ -258,11 +258,15 @@ impl HirariTokenizer {
                 }
             }
 
-            // Secondary fallback: multi-token compound windows starting at primary token's start.
+            // Secondary fallback: multi-token compound windows LONGER than primary.surface
+            // starting at primary token's start (e.g. when UniDic splits a dictionary compound).
+            // Never shrink below primary.surface, so proper nouns like 神日本磐余彦 don't
+            // degrade into a 1-kanji false match like 神 while keeping the 6-kanji reading.
             let chars: Vec<char> = sentence.chars().collect();
             let start = primary.char_start;
+            let primary_char_len = primary.surface.chars().count();
             let max_window = (chars.len().saturating_sub(start)).min(12);
-            for len in (1..=max_window).rev() {
+            for len in ((primary_char_len + 1)..=max_window).rev() {
                 let window: String = chars[start..start + len].iter().collect();
                 if window.chars().any(|c| c == '。' || c == '、' || c == '\n') {
                     continue;

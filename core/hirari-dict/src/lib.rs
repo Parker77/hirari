@@ -179,5 +179,29 @@ mod tests {
                 nresp.entries.iter().map(|e| &e.expression).collect::<Vec<_>>()
             );
         }
+
+        // Verify multi-kanji proper noun 神日本磐余彦 in 神日本磐余彦天皇 keeps the full surface & reading
+        // rather than shrinking to 1-char "神" while keeping the 6-kanji reading.
+        let jinmu = "神日本磐余彦天皇";
+        for offset in 0..6 {
+            let jresp = dict
+                .lookup_in_context(
+                    &tokenizer,
+                    &LookupRequest {
+                        sentence: jinmu.to_string(),
+                        char_offset: offset,
+                        mode: DictLangMode::Both,
+                        max_examples: 0,
+                        include_kanji: true,
+                    },
+                )
+                .expect("jinmu lookup")
+                .expect("some jinmu response");
+            assert_eq!(jresp.matched_surface, "神日本磐余彦");
+            assert_eq!(jresp.in_context_reading, "かんやまといわれひこの");
+            assert_eq!(jresp.match_char_start, 0);
+            assert_eq!(jresp.match_char_end, 6);
+            assert_eq!(jresp.kanji_breakdown.len(), 6);
+        }
     }
 }
