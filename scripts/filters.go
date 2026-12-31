@@ -15,7 +15,7 @@ type filterSource struct {
 	url      string
 }
 
-// Strictly FOSS filter lists only (NO 280blocker — proprietary/all-rights-reserved).
+// Strictly FOSS filter lists only (NO 280blocker—proprietary/all-rights-reserved).
 var filterSources = []filterSource{
 	{filename: "easylist.txt", url: "https://easylist.to/easylist/easylist.txt"},
 	{filename: "easyprivacy.txt", url: "https://easylist.to/easylist/easyprivacy.txt"},

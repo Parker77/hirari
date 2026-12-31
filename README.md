@@ -100,6 +100,20 @@ hirari/
 
 ---
 
+## Quick Start (Pre-Built Releases)
+
+Pre-built binaries (`hirari.exe` for Windows, `hirari-android-v*.apk` for Android) and the pre-built offline data pack (`hirari-data-pack-v*.zip`) are available on the **GitHub Releases** page.
+
+### Using the Pre-Built Offline Data Pack (`hirari-data-pack-v*.zip`)
+The ZIP contains `unidic.dic.zst`, `hirari_dict.db`, and `hirari_filters.dat`:
+- **Windows**: Extract the three files into `%LOCALAPPDATA%\Hirari\data\` (or into a `data\` folder next to `hirari.exe` for a portable setup), then launch `hirari.exe`.
+- **Linux**: Extract the three files into `~/.local/share/hirari/data/` (or `./data/` next to the `hirari` binary).
+- **Android**: Extract the three files onto your phone (e.g., `Downloads`), open Hirari, and tap **データファイルを選択 / Import Data Pack** in **設定** (or when prompted on your first kanji tap) to select and import them.
+
+*(Prefer to build the offline data pack yourself from upstream FOSS sources? Use `go run -C scripts . unidic`, `dictionaries`, and `filters` as shown below.)*
+
+---
+
 ## Building from Source (Windows)
 
 ### Prerequisites
@@ -186,8 +200,8 @@ This outputs `apps\android\app\build\outputs\apk\debug\app-debug.apk`. Copy the 
 
 - **Windows Desktop (`apps/windows/`)** *(implemented)*: Multi-tab frameless WebView2 browser, local UniDic + JMdict/KANJIDIC2/Ja-Wiktionary/Tatoeba engine, horizontal & vertical Reader Mode, `adblock-rust` + JS toggle, Showa AAA Light/Dark themes.
 - **Linux Desktop (`apps/linux/`)** *(implemented, CI-ready)*: Pure Rust + GTK4 + WebKitGTK 6.0 browser reusing `core/` and the desktop vanilla HTML/CSS/JS chrome, XDG data/config paths, and FreeDesktop launcher integration.
-- **Android Edition (`apps/android/` + `core/hirari-uniffi/`)** *(implemented & APK building; pending on-device testing)*: Native Jetpack Compose browser chrome + Android System WebView (`shouldInterceptRequest` + `@JavascriptInterface`) sharing 100% of `core/` via `cargo-ndk` + Mozilla **UniFFI**, with tap-to-lookup bottom sheets and Showa Light/Dark themes.
-- **Immersion Power Features**: In-app Yomitan `.zip` dictionary import UI, page-wide on-demand furigana toggle, local vocabulary familiarity highlighting (known/learning/new), pitch accent visual graphs, optional local CSV / AnkiConnect export, and an in-app Android data-pack importer.
+- **Android Edition (`apps/android/` + `core/hirari-uniffi/`)** *(implemented)*: Native Jetpack Compose browser chrome + Android System WebView (`shouldInterceptRequest` + `@JavascriptInterface`) sharing 100% of `core/` via `cargo-ndk` + Mozilla **UniFFI**, with tap/long-press lookup bottom sheets, in-app offline data-pack import, R8-shrunk release builds, and Showa Light/Dark themes.
+- **Immersion Power Features**: In-app Yomitan `.zip` dictionary import UI, page-wide on-demand furigana toggle, local vocabulary familiarity highlighting (known/learning/new), pitch accent visual graphs, and optional local CSV / AnkiConnect export.
 
 ---
 

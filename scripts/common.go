@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const userAgent = "HirariDataBuilder/0.1 (+https://github.com/hirari-browser/hirari)"
+const userAgent = "HirariDataBuilder/0.1 (+https://github.com/Parker77/hirari)"
 
 func defaultOutDir() string {
 	if localAppData := os.Getenv("LOCALAPPDATA"); localAppData != "" {

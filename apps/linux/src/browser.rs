@@ -286,7 +286,7 @@ impl BrowserApp {
         post_json(&self.chrome_view, &payload);
         post_json(
             &self.panel_view,
-            &serde_json::json!({ "type": "theme_update", "theme": self.settings.theme }),
+            &serde_json::json!({ "type": "set_theme", "theme": self.settings.theme }),
         );
     }
 
@@ -544,14 +544,18 @@ impl BrowserApp {
                         include_kanji: true,
                     },
                 ) {
-                    let payload = serde_json::json!({
+                    let content_payload = serde_json::json!({
                         "type": "lookup_result",
                         "reqId": req_id,
-                        "result": res,
+                        "data": res,
                     });
-                    post_json(&tab.webview, &payload);
+                    post_json(&tab.webview, &content_payload);
                     if pin_to_panel {
-                        post_json(&app.panel_view, &payload);
+                        let panel_payload = serde_json::json!({
+                            "type": "panel_lookup",
+                            "data": res,
+                        });
+                        post_json(&app.panel_view, &panel_payload);
                     }
                 }
                 if pin_to_panel {
@@ -639,7 +643,7 @@ impl BrowserApp {
                         post_json(
                             &app.panel_view,
                             &serde_json::json!({
-                                "type": "dict_search_result",
+                                "type": "panel_search",
                                 "query": input,
                                 "entries": entries,
                             }),
@@ -698,7 +702,7 @@ impl BrowserApp {
                     post_json(
                         &app.panel_view,
                         &serde_json::json!({
-                            "type": "dict_search_result",
+                            "type": "panel_search",
                             "query": query,
                             "entries": entries,
                         }),
